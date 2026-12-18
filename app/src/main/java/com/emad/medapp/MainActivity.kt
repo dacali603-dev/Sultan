@@ -79,6 +79,12 @@ class MedDbHelper(context: Context) : SQLiteOpenHelper(context, "med_catalog.db"
     }
 }
 
+private data class SciInfoRow(
+    val indications: String,
+    val mechanism: String,
+    val contraindications: String
+)
+
 // ==================== 2. الواجهة والمنطق الكامل ====================
 class MainActivity : Activity() {
 
@@ -104,11 +110,12 @@ class MainActivity : Activity() {
     private var editMode = false
     private var isDarkMode = true
 
-    // للتعامل مع الصور
+    // للتعامل مع الصور والملفات
     private var tempImagePath: String? = null
     private var tempImageView: ImageView? = null
     private val REQ_PICK_IMAGE = 101
     private val REQ_CAMERA = 102
+    private val REQ_IMPORT_JSON = 103
 
     // لوحة الألوان (تتبدل بين الليلي والنهاري)
     private var bgColor = Color.parseColor("#121212")
@@ -184,7 +191,7 @@ class MainActivity : Activity() {
         rootLayout.addView(topBar)
 
         searchBar = EditText(this).apply {
-            hint = "ابحث بالاسم التجاري أو العلمي..."
+            hint = "ابحث بالاسم التجاري أو العلمي أو الاستخدام..."
             setPadding(28, 20, 28, 20)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -229,9 +236,9 @@ class MainActivity : Activity() {
         }
 
         backupBtn = Button(this).apply {
-            text = "💾 نسخ احتياطي"
+            text = "💾 بيانات"
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            setOnClickListener { exportBackupToDownloads() }
+            setOnClickListener { showDataMenuDialog() }
         }
 
         bottomBar.addView(addBtn)
@@ -240,6 +247,28 @@ class MainActivity : Activity() {
 
         setContentView(rootLayout)
         applyTheme()
+    }
+
+    private fun showDataMenuDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("النسخ الاحتياطي والاستيراد")
+            .setItems(arrayOf("تصدير نسخة JSON إلى Downloads", "استيراد كتالوج JSON")) { _, which ->
+                when (which) {
+                    0 -> exportBackupToDownloads()
+                    1 -> openJsonPicker()
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun openJsonPicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain", "*/*"))
+        }
+        startActivityForResult(intent, REQ_IMPORT_JSON)
     }
 
     private fun applyThemePalette() {
@@ -318,7 +347,6 @@ class MainActivity : Activity() {
         else super.onBackPressed()
     }
 
-    // ---- بطاقة المعلومات الطبية للاسم العلمي ----
     private fun addScientificInfoBanner() {
         val banner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -407,14 +435,13 @@ class MainActivity : Activity() {
             .show()
     }
 
-    // ---- عرض العائلات ----
     private fun loadCategories() {
         val c = db.readableDatabase.rawQuery(
             """SELECT c.id, c.name, COUNT(s.id) as cnt
                FROM categories c LEFT JOIN scientific_names s ON c.id = s.category_id
                GROUP BY c.id ORDER BY c.name""", null
         )
-        if (c.count == 0) addEmptyHint("لا توجد عائلات بعد. اضغط (+ إضافة) لإنشاء أول عائلة.")
+        if (c.count == 0) addEmptyHint("لا توجد عائلات بعد. اضغط (+ إضافة) أو استورد ملف JSON.")
         while (c.moveToNext()) {
             val id = c.getLong(0)
             val name = c.getString(1)
@@ -438,7 +465,6 @@ class MainActivity : Activity() {
         c.close()
     }
 
-    // ---- عرض الأسماء العلمية ----
     private fun loadScientificNames(catId: Long) {
         val c = db.readableDatabase.rawQuery(
             """SELECT s.id, s.name, s.indications, s.mechanism, s.contraindications, COUNT(b.id) as cnt
@@ -481,7 +507,6 @@ class MainActivity : Activity() {
         c.close()
     }
 
-    // ---- عرض البدائل التجارية + الصور ----
     private fun loadBrands(sciId: Long) {
         val c = db.readableDatabase.rawQuery(
             "SELECT id, name, strength, form, notes, image_path FROM brands WHERE sci_id = ? ORDER BY name",
@@ -530,7 +555,6 @@ class MainActivity : Activity() {
         c.close()
     }
 
-    // ---- البحث الفوري في الكل ----
     private fun showSearchResults(query: String) {
         mainContainer.removeAllViews()
         val like = "%$query%"
@@ -581,7 +605,6 @@ class MainActivity : Activity() {
         c.close()
     }
 
-    // ---- أزرار الإضافة ----
     private fun handleAddAction() {
         when (currentLevel) {
             0 -> showSimpleInputDialog("إضافة عائلة علاجية", "مثال: مضادات حيوية") { name ->
@@ -601,9 +624,9 @@ class MainActivity : Activity() {
             setPadding(32, 20, 32, 12)
         }
         val nameInput = EditText(this).apply { hint = "الاسم العلمي (إجباري - مثال: Amoxicillin)" }
-        val indInput = EditText(this).apply { hint = "الاستخدام (مثال: التهابات الجهاز التنفسي)" }
-        val mechInput = EditText(this).apply { hint = "آلية العمل (مثال: يثبط بناء جدار الخلية البكتيرية)" }
-        val contraInput = EditText(this).apply { hint = "موانع الاستخدام (مثال: حساسية البنسلين)" }
+        val indInput = EditText(this).apply { hint = "الاستخدام" }
+        val mechInput = EditText(this).apply { hint = "آلية العمل" }
+        val contraInput = EditText(this).apply { hint = "موانع الاستخدام" }
 
         box.addView(nameInput)
         box.addView(indInput)
@@ -894,23 +917,178 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK || data == null) return
         try {
-            val bitmap: Bitmap? = when (requestCode) {
-                REQ_CAMERA -> data.extras?.get("data") as? Bitmap
-                REQ_PICK_IMAGE -> {
+            when (requestCode) {
+                REQ_IMPORT_JSON -> {
                     val uri: Uri = data.data ?: return
-                    contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                    importCatalogFromUri(uri)
                 }
-                else -> null
-            }
-            bitmap?.let {
-                val file = File(filesDir, "med_${System.currentTimeMillis()}.jpg")
-                saveBitmapToFile(it, file)
-                tempImagePath = file.absolutePath
-                tempImageView?.setImageBitmap(it)
+                REQ_CAMERA, REQ_PICK_IMAGE -> {
+                    val bitmap: Bitmap? = when (requestCode) {
+                        REQ_CAMERA -> data.extras?.get("data") as? Bitmap
+                        REQ_PICK_IMAGE -> {
+                            val uri: Uri = data.data ?: return
+                            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                        }
+                        else -> null
+                    }
+                    bitmap?.let {
+                        val file = File(filesDir, "med_${System.currentTimeMillis()}.jpg")
+                        saveBitmapToFile(it, file)
+                        tempImagePath = file.absolutePath
+                        tempImageView?.setImageBitmap(it)
+                    }
+                }
             }
         } catch (e: Exception) {
-            toast("تعذر تحميل الصورة")
+            toast("تعذر إتمام العملية")
         }
+    }
+
+    private fun importCatalogFromUri(uri: Uri) {
+        val wdb = db.writableDatabase
+        var addedCats = 0
+        var addedSci = 0
+        var updatedSci = 0
+        var skippedSci = 0
+        var addedBrands = 0
+
+        try {
+            val rawText = contentResolver.openInputStream(uri)?.use { input ->
+                input.bufferedReader().use { it.readText() }
+            } ?: run {
+                toast("تعذر قراءة الملف")
+                return
+            }
+
+            val root = JSONObject(rawText)
+            val categoriesArr = root.optJSONArray("categories") ?: JSONArray()
+
+            wdb.beginTransaction()
+            try {
+                for (i in 0 until categoriesArr.length()) {
+                    val catObj = categoriesArr.optJSONObject(i) ?: continue
+                    val catName = catObj.optString("name", "").trim()
+                    if (catName.isEmpty()) continue
+
+                    var catId = findIdByName(wdb, "categories", catName)
+                    if (catId == -1L) {
+                        val cv = ContentValues().apply { put("name", catName) }
+                        catId = wdb.insertWithOnConflict("categories", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
+                        if (catId != -1L) addedCats++
+                        else catId = findIdByName(wdb, "categories", catName)
+                    }
+                    if (catId == -1L) continue
+
+                    val sciArr = catObj.optJSONArray("scientific_names") ?: JSONArray()
+                    for (j in 0 until sciArr.length()) {
+                        val sciObj = sciArr.optJSONObject(j) ?: continue
+                        val sciName = sciObj.optString("name", "").trim()
+                        if (sciName.isEmpty()) continue
+
+                        val indications = sciObj.optString("indications", "").trim()
+                        val mechanism = sciObj.optString("mechanism", "").trim()
+                        val contraindications = sciObj.optString("contraindications", "").trim()
+
+                        var sciId = findIdByName(wdb, "scientific_names", sciName)
+                        if (sciId == -1L) {
+                            val cv = ContentValues().apply {
+                                put("category_id", catId)
+                                put("name", sciName)
+                                put("indications", indications)
+                                put("mechanism", mechanism)
+                                put("contraindications", contraindications)
+                            }
+                            sciId = wdb.insertWithOnConflict("scientific_names", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
+                            if (sciId != -1L) addedSci++
+                            else sciId = findIdByName(wdb, "scientific_names", sciName)
+                        } else {
+                            val existing = getScientificRow(wdb, sciId)
+                            val patch = ContentValues().apply {
+                                if (existing.indications.isBlank() && indications.isNotBlank()) put("indications", indications)
+                                if (existing.mechanism.isBlank() && mechanism.isNotBlank()) put("mechanism", mechanism)
+                                if (existing.contraindications.isBlank() && contraindications.isNotBlank()) put("contraindications", contraindications)
+                            }
+                            if (patch.size() > 0) {
+                                wdb.update("scientific_names", patch, "id=?", arrayOf(sciId.toString()))
+                                updatedSci++
+                            } else {
+                                skippedSci++
+                            }
+                        }
+
+                        if (sciId == -1L) continue
+
+                        val brandsArr = sciObj.optJSONArray("brands") ?: JSONArray()
+                        for (k in 0 until brandsArr.length()) {
+                            val bObj = brandsArr.optJSONObject(k) ?: continue
+                            val bName = bObj.optString("name", "").trim()
+                            if (bName.isEmpty()) continue
+                            if (!brandExists(wdb, sciId, bName)) {
+                                val bCv = ContentValues().apply {
+                                    put("sci_id", sciId)
+                                    put("name", bName)
+                                    put("strength", bObj.optString("strength", "").trim())
+                                    put("form", bObj.optString("form", "").trim())
+                                    put("notes", bObj.optString("notes", "").trim())
+                                    put("image_path", null as String?)
+                                }
+                                if (wdb.insert("brands", null, bCv) != -1L) addedBrands++
+                            }
+                        }
+                    }
+                }
+                wdb.setTransactionSuccessful()
+            } finally {
+                wdb.endTransaction()
+            }
+
+            refreshCurrentView()
+            AlertDialog.Builder(this)
+                .setTitle("نتيجة الاستيراد")
+                .setMessage(
+                    "عائلات جديدة: $addedCats\n" +
+                    "أسماء علمية جديدة: $addedSci\n" +
+                    "أسماء علمية مُكمّلة: $updatedSci\n" +
+                    "مكررة بدون تغيير: $skippedSci\n" +
+                    "بدائل تجارية مضافة: $addedBrands"
+                )
+                .setPositiveButton("حسناً", null)
+                .show()
+        } catch (e: Exception) {
+            toast("فشل الاستيراد: تأكد من صيغة JSON")
+        }
+    }
+
+    private fun findIdByName(db: SQLiteDatabase, table: String, name: String): Long {
+        val c = db.rawQuery(
+            "SELECT id FROM $table WHERE LOWER(name) = LOWER(?) LIMIT 1",
+            arrayOf(name)
+        )
+        return c.use { if (it.moveToFirst()) it.getLong(0) else -1L }
+    }
+
+    private fun getScientificRow(db: SQLiteDatabase, sciId: Long): SciInfoRow {
+        val c = db.rawQuery(
+            "SELECT indications, mechanism, contraindications FROM scientific_names WHERE id=? LIMIT 1",
+            arrayOf(sciId.toString())
+        )
+        return c.use {
+            if (it.moveToFirst()) {
+                SciInfoRow(
+                    it.getString(0) ?: "",
+                    it.getString(1) ?: "",
+                    it.getString(2) ?: ""
+                )
+            } else SciInfoRow("", "", "")
+        }
+    }
+
+    private fun brandExists(db: SQLiteDatabase, sciId: Long, name: String): Boolean {
+        val c = db.rawQuery(
+            "SELECT 1 FROM brands WHERE sci_id=? AND LOWER(name)=LOWER(?) LIMIT 1",
+            arrayOf(sciId.toString(), name)
+        )
+        return c.use { it.moveToFirst() }
     }
 
     private fun exportBackupToDownloads() {

@@ -10,6 +10,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -22,6 +23,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
+import androidx.core.content.FileProvider
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -30,7 +32,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 // ==================== 1. قاعدة البيانات المحلية (SQLite) ====================
-class MedDbHelper(context: Context) : SQLiteOpenHelper(context, "med_catalog.db", null, 1) {
+class MedDbHelper(context: Context) : SQLiteOpenHelper(context, "med_catalog.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""
             CREATE TABLE categories (
@@ -43,6 +45,9 @@ class MedDbHelper(context: Context) : SQLiteOpenHelper(context, "med_catalog.db"
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 category_id INTEGER NOT NULL,
                 name TEXT UNIQUE NOT NULL,
+                indications TEXT DEFAULT '',
+                mechanism TEXT DEFAULT '',
+                contraindications TEXT DEFAULT '',
                 FOREIGN KEY(category_id) REFERENCES categories(id) ON DELETE CASCADE
             )
         """)
@@ -60,7 +65,14 @@ class MedDbHelper(context: Context) : SQLiteOpenHelper(context, "med_catalog.db"
         """)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE scientific_names ADD COLUMN indications TEXT DEFAULT ''")
+            db.execSQL("ALTER TABLE scientific_names ADD COLUMN mechanism TEXT DEFAULT ''")
+            db.execSQL("ALTER TABLE scientific_names ADD COLUMN contraindications TEXT DEFAULT ''")
+        }
+    }
+
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
         db.setForeignKeyConstraintsEnabled(true)
@@ -71,18 +83,26 @@ class MedDbHelper(context: Context) : SQLiteOpenHelper(context, "med_catalog.db"
 class MainActivity : Activity() {
 
     private lateinit var db: MedDbHelper
+    private lateinit var rootLayout: LinearLayout
     private lateinit var mainContainer: LinearLayout
     private lateinit var searchBar: EditText
     private lateinit var headerTitle: TextView
     private lateinit var backBtn: Button
     private lateinit var editToggleBtn: ToggleButton
+    private lateinit var themeBtn: Button
+    private lateinit var addBtn: Button
+    private lateinit var backupBtn: Button
 
     private var currentLevel = 0 // 0=Categories, 1=Scientific, 2=Brands
     private var selectedCatId = -1L
     private var selectedCatName = ""
     private var selectedSciId = -1L
     private var selectedSciName = ""
+    private var selectedSciIndications = ""
+    private var selectedSciMechanism = ""
+    private var selectedSciContraindications = ""
     private var editMode = false
+    private var isDarkMode = true
 
     // للتعامل مع الصور
     private var tempImagePath: String? = null
@@ -90,57 +110,67 @@ class MainActivity : Activity() {
     private val REQ_PICK_IMAGE = 101
     private val REQ_CAMERA = 102
 
-    // ألوان الوضع الداكن الهادئ
-    private val BG_DARK = Color.parseColor("#121212")
-    private val CARD_DARK = Color.parseColor("#1E1E1E")
-    private val ACCENT = Color.parseColor("#2A9D8F")
-    private val TEXT_PRIMARY = Color.parseColor("#EAEAEA")
-    private val TEXT_SECONDARY = Color.parseColor("#A0A0A0")
-    private val DANGER = Color.parseColor("#E76F51")
+    // لوحة الألوان (تتبدل بين الليلي والنهاري)
+    private var bgColor = Color.parseColor("#121212")
+    private var cardColor = Color.parseColor("#1E1E1E")
+    private var imgBgColor = Color.parseColor("#2B2B2B")
+    private var textPrimary = Color.parseColor("#EAEAEA")
+    private var textSecondary = Color.parseColor("#A0A0A0")
+    private val accentColor = Color.parseColor("#2A9D8F")
+    private val dangerColor = Color.parseColor("#E76F51")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         db = MedDbHelper(this)
-        window.decorView.setBackgroundColor(BG_DARK)
 
-        val root = LinearLayout(this).apply {
+        val prefs = getSharedPreferences("med_prefs", Context.MODE_PRIVATE)
+        isDarkMode = prefs.getBoolean("dark_mode", true)
+        applyThemePalette()
+
+        rootLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(BG_DARK)
             setPadding(24, 32, 24, 24)
         }
 
-        // الشريط العلوي
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, 16)
+            setPadding(0, 0, 0, 14)
         }
 
         backBtn = Button(this).apply {
-            text = "◀ رجوع"
-            setTextColor(TEXT_PRIMARY)
-            background = roundBg(CARD_DARK, 16f)
-            setPadding(20, 8, 20, 8)
+            text = "◀"
+            textSize = 14f
+            setPadding(18, 8, 18, 8)
             visibility = View.GONE
             setOnClickListener { goBack() }
         }
 
         headerTitle = TextView(this).apply {
             text = "دليل الأدوية والبدائل"
-            textSize = 20f
-            setTextColor(TEXT_PRIMARY)
+            textSize = 19f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
 
+        themeBtn = Button(this).apply {
+            text = if (isDarkMode) "☀️" else "🌙"
+            textSize = 14f
+            setPadding(16, 8, 16, 8)
+            setOnClickListener {
+                isDarkMode = !isDarkMode
+                prefs.edit().putBoolean("dark_mode", isDarkMode).apply()
+                applyTheme()
+            }
+        }
+
         editToggleBtn = ToggleButton(this).apply {
-            textOff = "🔒 تعديل"
-            textOn = "🔓 مفتوح"
-            text = "🔒 تعديل"
-            textSize = 12f
-            setTextColor(TEXT_PRIMARY)
-            background = roundBg(CARD_DARK, 16f)
+            textOff = "🔒"
+            textOn = "🔓"
+            text = "🔒"
+            textSize = 13f
+            setPadding(14, 8, 14, 8)
             setOnCheckedChangeListener { _, isChecked ->
                 editMode = isChecked
                 refreshCurrentView()
@@ -149,20 +179,17 @@ class MainActivity : Activity() {
 
         topBar.addView(backBtn)
         topBar.addView(headerTitle)
+        topBar.addView(themeBtn)
         topBar.addView(editToggleBtn)
-        root.addView(topBar)
+        rootLayout.addView(topBar)
 
-        // شريط البحث الفوري
         searchBar = EditText(this).apply {
             hint = "ابحث بالاسم التجاري أو العلمي..."
-            setHintTextColor(TEXT_SECONDARY)
-            setTextColor(TEXT_PRIMARY)
-            background = roundBg(CARD_DARK, 18f)
             setPadding(28, 20, 28, 20)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 16 }
+            ).apply { bottomMargin = 14 }
             addTextChangedListener(object : TextWatcher {
                 override fun afterTextChanged(s: Editable?) {
                     val q = s?.toString()?.trim() ?: ""
@@ -173,9 +200,8 @@ class MainActivity : Activity() {
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             })
         }
-        root.addView(searchBar)
+        rootLayout.addView(searchBar)
 
-        // منطقة القائمة القابلة للتمرير
         val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
@@ -185,38 +211,75 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
         }
         scroll.addView(mainContainer)
-        root.addView(scroll)
+        rootLayout.addView(scroll)
 
-        // الشريط السفلي (إضافة + نسخ احتياطي)
         val bottomBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 16, 0, 0)
+            setPadding(0, 14, 0, 0)
         }
 
-        val addBtn = Button(this).apply {
+        addBtn = Button(this).apply {
             text = "+ إضافة"
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
-            background = roundBg(ACCENT, 18f)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginEnd = 12
             }
             setOnClickListener { handleAddAction() }
         }
 
-        val backupBtn = Button(this).apply {
+        backupBtn = Button(this).apply {
             text = "💾 نسخ احتياطي"
-            setTextColor(TEXT_PRIMARY)
-            background = roundBg(CARD_DARK, 18f)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener { exportBackupToDownloads() }
         }
 
         bottomBar.addView(addBtn)
         bottomBar.addView(backupBtn)
-        root.addView(bottomBar)
+        rootLayout.addView(bottomBar)
 
-        setContentView(root)
+        setContentView(rootLayout)
+        applyTheme()
+    }
+
+    private fun applyThemePalette() {
+        if (isDarkMode) {
+            bgColor = Color.parseColor("#121212")
+            cardColor = Color.parseColor("#1E1E1E")
+            imgBgColor = Color.parseColor("#2B2B2B")
+            textPrimary = Color.parseColor("#EAEAEA")
+            textSecondary = Color.parseColor("#A0A0A0")
+        } else {
+            bgColor = Color.parseColor("#F4F6F8")
+            cardColor = Color.parseColor("#FFFFFF")
+            imgBgColor = Color.parseColor("#E5E9EE")
+            textPrimary = Color.parseColor("#182026")
+            textSecondary = Color.parseColor("#5C6B73")
+        }
+    }
+
+    private fun applyTheme() {
+        applyThemePalette()
+        window.decorView.setBackgroundColor(bgColor)
+        rootLayout.setBackgroundColor(bgColor)
+        themeBtn.text = if (isDarkMode) "☀️" else "🌙"
+
+        headerTitle.setTextColor(textPrimary)
+        backBtn.setTextColor(textPrimary)
+        backBtn.background = roundBg(cardColor, 16f)
+        themeBtn.setTextColor(textPrimary)
+        themeBtn.background = roundBg(cardColor, 16f)
+        editToggleBtn.setTextColor(textPrimary)
+        editToggleBtn.background = roundBg(cardColor, 16f)
+
+        searchBar.setTextColor(textPrimary)
+        searchBar.setHintTextColor(textSecondary)
+        searchBar.background = roundBg(cardColor, 18f)
+
+        addBtn.background = roundBg(accentColor, 18f)
+        backupBtn.setTextColor(textPrimary)
+        backupBtn.background = roundBg(cardColor, 18f)
+
         refreshCurrentView()
     }
 
@@ -236,6 +299,7 @@ class MainActivity : Activity() {
             2 -> {
                 backBtn.visibility = View.VISIBLE
                 headerTitle.text = "$selectedSciName (البدائل)"
+                addScientificInfoBanner()
                 loadBrands(selectedSciId)
             }
         }
@@ -252,6 +316,95 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         if (currentLevel > 0) goBack()
         else super.onBackPressed()
+    }
+
+    // ---- بطاقة المعلومات الطبية للاسم العلمي ----
+    private fun addScientificInfoBanner() {
+        val banner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundBg(cardColor, 20f)
+            setPadding(24, 20, 24, 20)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 16 }
+        }
+
+        val ind = selectedSciIndications.ifBlank { "غير محدد" }
+        val mech = selectedSciMechanism.ifBlank { "غير محددة" }
+        val contra = selectedSciContraindications.ifBlank { "غير محددة" }
+
+        banner.addView(TextView(this).apply {
+            text = "📋 الاستخدام: $ind"
+            textSize = 13f
+            setTextColor(textPrimary)
+            setPadding(0, 0, 0, 6)
+        })
+        banner.addView(TextView(this).apply {
+            text = "⚙️ آلية العمل: $mech"
+            textSize = 13f
+            setTextColor(accentColor)
+            setPadding(0, 0, 0, 6)
+        })
+        banner.addView(TextView(this).apply {
+            text = "⛔ موانع الاستخدام: $contra"
+            textSize = 13f
+            setTextColor(dangerColor)
+            setPadding(0, 0, 0, 10)
+        })
+
+        val editInfoBtn = Button(this).apply {
+            text = "✏️ تعديل الاستخدام / الآلية / الموانع"
+            textSize = 12f
+            setTextColor(textPrimary)
+            background = roundBg(imgBgColor, 14f)
+            setOnClickListener { showEditScientificInfoDialog() }
+        }
+        banner.addView(editInfoBtn)
+        mainContainer.addView(banner)
+    }
+
+    private fun showEditScientificInfoDialog() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 20, 32, 12)
+        }
+        val indInput = EditText(this).apply {
+            hint = "الاستخدام"
+            setText(selectedSciIndications)
+        }
+        val mechInput = EditText(this).apply {
+            hint = "آلية العمل"
+            setText(selectedSciMechanism)
+        }
+        val contraInput = EditText(this).apply {
+            hint = "موانع الاستخدام"
+            setText(selectedSciContraindications)
+        }
+        box.addView(indInput)
+        box.addView(mechInput)
+        box.addView(contraInput)
+
+        AlertDialog.Builder(this)
+            .setTitle("معلومات $selectedSciName")
+            .setView(box)
+            .setPositiveButton("حفظ") { _, _ ->
+                selectedSciIndications = indInput.text.toString().trim()
+                selectedSciMechanism = mechInput.text.toString().trim()
+                selectedSciContraindications = contraInput.text.toString().trim()
+
+                val cv = ContentValues().apply {
+                    put("indications", selectedSciIndications)
+                    put("mechanism", selectedSciMechanism)
+                    put("contraindications", selectedSciContraindications)
+                }
+                db.writableDatabase.update(
+                    "scientific_names", cv, "id=?", arrayOf(selectedSciId.toString())
+                )
+                refreshCurrentView()
+                toast("تم حفظ المعلومات الطبية")
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
     }
 
     // ---- عرض العائلات ----
@@ -288,7 +441,7 @@ class MainActivity : Activity() {
     // ---- عرض الأسماء العلمية ----
     private fun loadScientificNames(catId: Long) {
         val c = db.readableDatabase.rawQuery(
-            """SELECT s.id, s.name, COUNT(b.id) as cnt
+            """SELECT s.id, s.name, s.indications, s.mechanism, s.contraindications, COUNT(b.id) as cnt
                FROM scientific_names s LEFT JOIN brands b ON s.id = b.sci_id
                WHERE s.category_id = ?
                GROUP BY s.id ORDER BY s.name""", arrayOf(catId.toString())
@@ -297,10 +450,21 @@ class MainActivity : Activity() {
         while (c.moveToNext()) {
             val id = c.getLong(0)
             val name = c.getString(1)
-            val count = c.getInt(2)
-            val card = makeCard(name, "البدائل التجارية المسجلة: $count") {
+            val ind = c.getString(2) ?: ""
+            val mech = c.getString(3) ?: ""
+            val contra = c.getString(4) ?: ""
+            val count = c.getInt(5)
+
+            val sub = buildString {
+                append("البدائل: $count")
+                if (ind.isNotBlank()) append(" • الاستخدام: $ind")
+            }
+            val card = makeCard(name, sub) {
                 selectedSciId = id
                 selectedSciName = name
+                selectedSciIndications = ind
+                selectedSciMechanism = mech
+                selectedSciContraindications = contra
                 currentLevel = 2
                 refreshCurrentView()
             }
@@ -332,9 +496,26 @@ class MainActivity : Activity() {
             val notes = c.getString(4) ?: ""
             val imgPath = c.getString(5)
 
-            val card = makeBrandCard(name, "$strength  $form".trim(), notes, imgPath) {
-                if (imgPath != null && File(imgPath).exists()) showFullImageDialog(name, imgPath)
-            }
+            val card = makeBrandCard(name, "$strength  $form".trim(), notes, imgPath,
+                onClick = {
+                    if (imgPath != null && File(imgPath).exists()) {
+                        showImageEditorDialog(name, selectedSciName, imgPath, persistChanges = true)
+                    } else {
+                        toast("لا توجد صورة لهذا الدواء")
+                    }
+                },
+                onShare = {
+                    shareBrandImage(
+                        name,
+                        selectedSciName,
+                        "$strength $form".trim(),
+                        imgPath,
+                        selectedSciIndications,
+                        selectedSciMechanism,
+                        selectedSciContraindications
+                    )
+                }
+            )
             if (editMode) {
                 addDeleteButton(card) {
                     confirmDelete("حذف الدواء التجاري ($name)؟") {
@@ -354,13 +535,14 @@ class MainActivity : Activity() {
         mainContainer.removeAllViews()
         val like = "%$query%"
         val c = db.readableDatabase.rawQuery("""
-            SELECT b.name, b.strength, b.form, b.image_path, s.id, s.name, cat.name
+            SELECT b.name, b.strength, b.form, b.image_path,
+                   s.id, s.name, s.indications, s.mechanism, s.contraindications, cat.name
             FROM brands b
             JOIN scientific_names s ON b.sci_id = s.id
             JOIN categories cat ON s.category_id = cat.id
-            WHERE b.name LIKE ? OR s.name LIKE ?
+            WHERE b.name LIKE ? OR s.name LIKE ? OR s.indications LIKE ?
             ORDER BY s.name, b.name
-        """, arrayOf(like, like))
+        """, arrayOf(like, like, like))
 
         if (c.count == 0) {
             addEmptyHint("لا توجد نتائج مطابقة لـ \"$query\"")
@@ -372,16 +554,27 @@ class MainActivity : Activity() {
                 val imgPath = c.getString(3)
                 val sciId = c.getLong(4)
                 val sciName = c.getString(5)
-                val catName = c.getString(6)
+                val ind = c.getString(6) ?: ""
+                val mech = c.getString(7) ?: ""
+                val contra = c.getString(8) ?: ""
+                val catName = c.getString(9)
 
                 val sub = "$strength $form • العلمي: $sciName ($catName)".trim()
-                val card = makeBrandCard(bName, sub, "اضغط لعرض كل البدائل", imgPath) {
-                    selectedSciId = sciId
-                    selectedSciName = sciName
-                    currentLevel = 2
-                    searchBar.setText("")
-                    refreshCurrentView()
-                }
+                val card = makeBrandCard(bName, sub, "اضغط لعرض كل البدائل", imgPath,
+                    onClick = {
+                        selectedSciId = sciId
+                        selectedSciName = sciName
+                        selectedSciIndications = ind
+                        selectedSciMechanism = mech
+                        selectedSciContraindications = contra
+                        currentLevel = 2
+                        searchBar.setText("")
+                        refreshCurrentView()
+                    },
+                    onShare = {
+                        shareBrandImage(bName, sciName, "$strength $form".trim(), imgPath, ind, mech, contra)
+                    }
+                )
                 mainContainer.addView(card)
             }
         }
@@ -397,17 +590,48 @@ class MainActivity : Activity() {
                 if (res == -1L) toast("هذه العائلة موجودة مسبقاً!")
                 else refreshCurrentView()
             }
-            1 -> showSimpleInputDialog("إضافة اسم علمي", "مثال: Amoxicillin") { name ->
+            1 -> showAddScientificDialog()
+            2 -> showAddBrandDialog()
+        }
+    }
+
+    private fun showAddScientificDialog() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 20, 32, 12)
+        }
+        val nameInput = EditText(this).apply { hint = "الاسم العلمي (إجباري - مثال: Amoxicillin)" }
+        val indInput = EditText(this).apply { hint = "الاستخدام (مثال: التهابات الجهاز التنفسي)" }
+        val mechInput = EditText(this).apply { hint = "آلية العمل (مثال: يثبط بناء جدار الخلية البكتيرية)" }
+        val contraInput = EditText(this).apply { hint = "موانع الاستخدام (مثال: حساسية البنسلين)" }
+
+        box.addView(nameInput)
+        box.addView(indInput)
+        box.addView(mechInput)
+        box.addView(contraInput)
+
+        AlertDialog.Builder(this)
+            .setTitle("إضافة اسم علمي")
+            .setView(box)
+            .setPositiveButton("حفظ") { _, _ ->
+                val name = nameInput.text.toString().trim()
+                if (name.isEmpty()) {
+                    toast("الرجاء كتابة الاسم العلمي")
+                    return@setPositiveButton
+                }
                 val cv = ContentValues().apply {
                     put("category_id", selectedCatId)
                     put("name", name)
+                    put("indications", indInput.text.toString().trim())
+                    put("mechanism", mechInput.text.toString().trim())
+                    put("contraindications", contraInput.text.toString().trim())
                 }
                 val res = db.writableDatabase.insert("scientific_names", null, cv)
                 if (res == -1L) toast("هذا الاسم العلمي موجود مسبقاً (يمنع التكرار)!")
                 else refreshCurrentView()
             }
-            2 -> showAddBrandDialog()
-        }
+            .setNegativeButton("إلغاء", null)
+            .show()
     }
 
     private fun showAddBrandDialog() {
@@ -423,12 +647,12 @@ class MainActivity : Activity() {
         val notesInput = EditText(this).apply { hint = "ملاحظات سريعة (اختياري)" }
 
         val preview = ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(240, 240).apply {
+            layoutParams = LinearLayout.LayoutParams(280, 280).apply {
                 gravity = Gravity.CENTER
                 topMargin = 16
             }
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            setBackgroundColor(Color.DKGRAY)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(imgBgColor)
         }
         tempImageView = preview
 
@@ -439,19 +663,45 @@ class MainActivity : Activity() {
         val camBtn = Button(this).apply {
             text = "📷 تصوير"
             setOnClickListener {
-                val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
-                startActivityForResult(intent, REQ_CAMERA)
+                startActivityForResult(Intent(MediaStore.ACTION_IMAGE_CAPTURE), REQ_CAMERA)
             }
         }
         val galBtn = Button(this).apply {
             text = "🖼️ من المعرض"
             setOnClickListener {
-                val intent = Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
-                startActivityForResult(intent, REQ_PICK_IMAGE)
+                startActivityForResult(
+                    Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI),
+                    REQ_PICK_IMAGE
+                )
             }
         }
         imgBtns.addView(camBtn)
         imgBtns.addView(galBtn)
+
+        val transformRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val rotLeftBtn = Button(this).apply {
+            text = "↺ 90°"
+            setOnClickListener { transformTempImage(rotateDeg = -90f) }
+        }
+        val rotRightBtn = Button(this).apply {
+            text = "↻ 90°"
+            setOnClickListener { transformTempImage(rotateDeg = 90f) }
+        }
+        val flipHBtn = Button(this).apply {
+            text = "⇄ قلب"
+            setOnClickListener { transformTempImage(flipX = true) }
+        }
+        val flipVBtn = Button(this).apply {
+            text = "⇅ قلب"
+            setOnClickListener { transformTempImage(flipY = true) }
+        }
+        transformRow.addView(rotLeftBtn)
+        transformRow.addView(rotRightBtn)
+        transformRow.addView(flipHBtn)
+        transformRow.addView(flipVBtn)
 
         layout.addView(nameInput)
         layout.addView(strengthInput)
@@ -459,6 +709,7 @@ class MainActivity : Activity() {
         layout.addView(notesInput)
         layout.addView(imgBtns)
         layout.addView(preview)
+        layout.addView(transformRow)
 
         AlertDialog.Builder(this)
             .setTitle("إضافة بديل تجاري")
@@ -484,6 +735,161 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun transformTempImage(rotateDeg: Float = 0f, flipX: Boolean = false, flipY: Boolean = false) {
+        val path = tempImagePath ?: run {
+            toast("اختر صورة أولاً")
+            return
+        }
+        val original = BitmapFactory.decodeFile(path) ?: return
+        val transformed = applyTransform(original, rotateDeg, flipX, flipY)
+        saveBitmapToFile(transformed, File(path))
+        tempImageView?.setImageBitmap(transformed)
+    }
+
+    private fun showImageEditorDialog(
+        brandName: String,
+        sciName: String,
+        imagePath: String,
+        persistChanges: Boolean
+    ) {
+        var currentBitmap = BitmapFactory.decodeFile(imagePath) ?: return
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 20, 24, 12)
+        }
+
+        val imageView = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 620
+            )
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageBitmap(currentBitmap)
+        }
+
+        val row1 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val rotLeft = Button(this).apply {
+            text = "↺ يسار 90°"
+            setOnClickListener {
+                currentBitmap = applyTransform(currentBitmap, rotateDeg = -90f)
+                imageView.setImageBitmap(currentBitmap)
+            }
+        }
+        val rotRight = Button(this).apply {
+            text = "↻ يمين 90°"
+            setOnClickListener {
+                currentBitmap = applyTransform(currentBitmap, rotateDeg = 90f)
+                imageView.setImageBitmap(currentBitmap)
+            }
+        }
+        row1.addView(rotLeft)
+        row1.addView(rotRight)
+
+        val row2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val flipH = Button(this).apply {
+            text = "⇄ قلب أفقي"
+            setOnClickListener {
+                currentBitmap = applyTransform(currentBitmap, flipX = true)
+                imageView.setImageBitmap(currentBitmap)
+            }
+        }
+        val flipV = Button(this).apply {
+            text = "⇅ قلب رأسي"
+            setOnClickListener {
+                currentBitmap = applyTransform(currentBitmap, flipY = true)
+                imageView.setImageBitmap(currentBitmap)
+            }
+        }
+        row2.addView(flipH)
+        row2.addView(flipV)
+
+        container.addView(imageView)
+        container.addView(row1)
+        container.addView(row2)
+
+        AlertDialog.Builder(this)
+            .setTitle(brandName)
+            .setView(container)
+            .setPositiveButton("حفظ التعديل") { _, _ ->
+                if (persistChanges) {
+                    saveBitmapToFile(currentBitmap, File(imagePath))
+                    refreshCurrentView()
+                    toast("تم حفظ تعديل الصورة")
+                }
+            }
+            .setNeutralButton("مشاركة") { _, _ ->
+                if (persistChanges) saveBitmapToFile(currentBitmap, File(imagePath))
+                shareBrandImage(
+                    brandName,
+                    sciName,
+                    "",
+                    imagePath,
+                    selectedSciIndications,
+                    selectedSciMechanism,
+                    selectedSciContraindications
+                )
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
+
+    private fun applyTransform(src: Bitmap, rotateDeg: Float = 0f, flipX: Boolean = false, flipY: Boolean = false): Bitmap {
+        val matrix = Matrix().apply {
+            if (rotateDeg != 0f) postRotate(rotateDeg)
+            if (flipX || flipY) {
+                postScale(if (flipX) -1f else 1f, if (flipY) -1f else 1f)
+            }
+        }
+        return Bitmap.createBitmap(src, 0, 0, src.width, src.height, matrix, true)
+    }
+
+    private fun saveBitmapToFile(bitmap: Bitmap, file: File) {
+        FileOutputStream(file).use { out ->
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 78, out)
+        }
+    }
+
+    private fun shareBrandImage(
+        brandName: String,
+        sciName: String,
+        details: String,
+        imgPath: String?,
+        indications: String = "",
+        mechanism: String = "",
+        contraindications: String = ""
+    ) {
+        val textSummary = buildString {
+            append("الدواء: $brandName")
+            if (sciName.isNotEmpty()) append("\nالاسم العلمي (البدائل): $sciName")
+            if (details.isNotEmpty()) append("\n$details")
+            if (indications.isNotEmpty()) append("\nالاستخدام: $indications")
+            if (mechanism.isNotEmpty()) append("\nآلية العمل: $mechanism")
+            if (contraindications.isNotEmpty()) append("\nموانع الاستخدام: $contraindications")
+        }
+
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            putExtra(Intent.EXTRA_TEXT, textSummary)
+            if (imgPath != null && File(imgPath).exists()) {
+                val uri = FileProvider.getUriForFile(
+                    this@MainActivity,
+                    "${packageName}.fileprovider",
+                    File(imgPath)
+                )
+                type = "image/jpeg"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } else {
+                type = "text/plain"
+            }
+        }
+        startActivity(Intent.createChooser(intent, "مشاركة الدواء / الصورة"))
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK || data == null) return
@@ -498,9 +904,7 @@ class MainActivity : Activity() {
             }
             bitmap?.let {
                 val file = File(filesDir, "med_${System.currentTimeMillis()}.jpg")
-                FileOutputStream(file).use { out ->
-                    it.compress(Bitmap.CompressFormat.JPEG, 70, out)
-                }
+                saveBitmapToFile(it, file)
                 tempImagePath = file.absolutePath
                 tempImageView?.setImageBitmap(it)
             }
@@ -509,7 +913,6 @@ class MainActivity : Activity() {
         }
     }
 
-    // ---- نسخ احتياطي JSON في مجلد Downloads ----
     private fun exportBackupToDownloads() {
         try {
             val root = JSONObject()
@@ -519,11 +922,16 @@ class MainActivity : Activity() {
                 val catObj = JSONObject().put("id", c1.getLong(0)).put("name", c1.getString(1))
                 val scis = JSONArray()
                 val c2 = db.readableDatabase.rawQuery(
-                    "SELECT id, name FROM scientific_names WHERE category_id=?",
+                    "SELECT id, name, indications, mechanism, contraindications FROM scientific_names WHERE category_id=?",
                     arrayOf(c1.getLong(0).toString())
                 )
                 while (c2.moveToNext()) {
-                    val sciObj = JSONObject().put("id", c2.getLong(0)).put("name", c2.getString(1))
+                    val sciObj = JSONObject()
+                        .put("id", c2.getLong(0))
+                        .put("name", c2.getString(1))
+                        .put("indications", c2.getString(2) ?: "")
+                        .put("mechanism", c2.getString(3) ?: "")
+                        .put("contraindications", c2.getString(4) ?: "")
                     val brands = JSONArray()
                     val c3 = db.readableDatabase.rawQuery(
                         "SELECT name, strength, form, notes FROM brands WHERE sci_id=?",
@@ -559,12 +967,11 @@ class MainActivity : Activity() {
         }
     }
 
-    // ---- أدوات مساعدة للواجهة ----
     private fun makeCard(title: String, subtitle: String, onClick: () -> Unit): LinearLayout {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = roundBg(CARD_DARK, 20f)
+            background = roundBg(cardColor, 20f)
             setPadding(28, 24, 28, 24)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -578,25 +985,30 @@ class MainActivity : Activity() {
         textCol.addView(TextView(this).apply {
             text = title
             textSize = 18f
-            setTextColor(TEXT_PRIMARY)
+            setTextColor(textPrimary)
             typeface = Typeface.DEFAULT_BOLD
         })
         textCol.addView(TextView(this).apply {
             text = subtitle
             textSize = 13f
-            setTextColor(TEXT_SECONDARY)
+            setTextColor(textSecondary)
         })
         card.addView(textCol)
         return card
     }
 
     private fun makeBrandCard(
-        name: String, subtitle: String, notes: String, imgPath: String?, onClick: () -> Unit
+        name: String,
+        subtitle: String,
+        notes: String,
+        imgPath: String?,
+        onClick: () -> Unit,
+        onShare: () -> Unit
     ): LinearLayout {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = roundBg(CARD_DARK, 20f)
+            background = roundBg(cardColor, 20f)
             setPadding(20, 20, 20, 20)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -604,9 +1016,9 @@ class MainActivity : Activity() {
             setOnClickListener { onClick() }
         }
         val img = ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(150, 150).apply { marginEnd = 20 }
+            layoutParams = LinearLayout.LayoutParams(150, 150).apply { marginEnd = 18 }
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = roundBg(Color.parseColor("#2B2B2B"), 12f)
+            background = roundBg(imgBgColor, 12f)
             if (imgPath != null && File(imgPath).exists()) {
                 setImageBitmap(BitmapFactory.decodeFile(imgPath))
             }
@@ -618,25 +1030,34 @@ class MainActivity : Activity() {
         col.addView(TextView(this).apply {
             text = name
             textSize = 17f
-            setTextColor(TEXT_PRIMARY)
+            setTextColor(textPrimary)
             typeface = Typeface.DEFAULT_BOLD
         })
         if (subtitle.isNotEmpty()) {
             col.addView(TextView(this).apply {
                 text = subtitle
                 textSize = 13f
-                setTextColor(ACCENT)
+                setTextColor(accentColor)
             })
         }
         if (notes.isNotEmpty()) {
             col.addView(TextView(this).apply {
                 text = notes
                 textSize = 12f
-                setTextColor(TEXT_SECONDARY)
+                setTextColor(textSecondary)
             })
+        }
+        val shareBtn = Button(this).apply {
+            text = "📤"
+            textSize = 14f
+            setTextColor(textPrimary)
+            background = roundBg(imgBgColor, 14f)
+            setPadding(14, 6, 14, 6)
+            setOnClickListener { onShare() }
         }
         card.addView(img)
         card.addView(col)
+        card.addView(shareBtn)
         return card
     }
 
@@ -645,7 +1066,7 @@ class MainActivity : Activity() {
             text = "حذف"
             textSize = 12f
             setTextColor(Color.WHITE)
-            background = roundBg(DANGER, 14f)
+            background = roundBg(dangerColor, 14f)
             setOnClickListener { onDelete() }
         }
         card.addView(del)
@@ -654,7 +1075,7 @@ class MainActivity : Activity() {
     private fun addEmptyHint(msg: String) {
         mainContainer.addView(TextView(this).apply {
             text = msg
-            setTextColor(TEXT_SECONDARY)
+            setTextColor(textSecondary)
             textSize = 14f
             gravity = Gravity.CENTER
             setPadding(24, 60, 24, 24)
@@ -671,18 +1092,6 @@ class MainActivity : Activity() {
                 if (txt.isNotEmpty()) onSave(txt)
             }
             .setNegativeButton("إلغاء", null)
-            .show()
-    }
-
-    private fun showFullImageDialog(title: String, path: String) {
-        val iv = ImageView(this).apply {
-            setImageBitmap(BitmapFactory.decodeFile(path))
-            adjustViewBounds = true
-        }
-        AlertDialog.Builder(this)
-            .setTitle(title)
-            .setView(iv)
-            .setPositiveButton("إغلاق", null)
             .show()
     }
 

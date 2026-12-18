@@ -18,12 +18,9 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Scaffold Gradle & Manifest if missing
         run: |
-          mkdir -p app/src/main/java/com/emad/medapp
+          mkdir -p app/src/main/java/com/emad/medapp app/src/main/res/xml
 
           if [ ! -f settings.gradle.kts ]; then
             cat << 'EOF' > settings.gradle.kts
@@ -55,8 +52,20 @@ jobs:
           EOF
           fi
 
-          if [ ! -f app/build.gradle.kts ]; then
-            cat << 'EOF' > app/build.gradle.kts
+          if [ ! -f gradle.properties ]; then
+            cat << 'EOF' > gradle.properties
+          org.gradle.jvmargs=-Xmx2048m
+          android.useAndroidX=true
+          EOF
+          fi
+
+          cat << 'EOF' > app/src/main/res/xml/file_paths.xml
+          <paths xmlns:android="http://schemas.android.com/apk/res/android">
+              <files-path name="med_images" path="." />
+          </paths>
+          EOF
+
+          cat << 'EOF' > app/build.gradle.kts
           plugins {
               id("com.android.application")
               id("org.jetbrains.kotlin.android")
@@ -68,8 +77,8 @@ jobs:
                   applicationId = "com.emad.medapp"
                   minSdk = 24
                   targetSdk = 34
-                  versionCode = 1
-                  versionName = "1.0"
+                  versionCode = 2
+                  versionName = "1.2"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -83,10 +92,8 @@ jobs:
               implementation("androidx.core:core-ktx:1.13.1")
           }
           EOF
-          fi
 
-          if [ ! -f app/src/main/AndroidManifest.xml ]; then
-            cat << 'EOF' > app/src/main/AndroidManifest.xml
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-feature android:name="android.hardware.camera" android:required="false" />
               <uses-permission android:name="android.permission.CAMERA" />
@@ -104,17 +111,18 @@ jobs:
                           <category android:name="android.intent.category.LAUNCHER" />
                       </intent-filter>
                   </activity>
+                  <provider
+                      android:name="androidx.core.content.FileProvider"
+                      android:authorities="${applicationId}.fileprovider"
+                      android:exported="false"
+                      android:grantUriPermissions="true">
+                      <meta-data
+                          android:name="android.support.FILE_PROVIDER_PATHS"
+                          android:resource="@xml/file_paths" />
+                  </provider>
               </application>
           </manifest>
           EOF
-          fi
-
-          if [ ! -f gradle.properties ]; then
-            cat << 'EOF' > gradle.properties
-          org.gradle.jvmargs=-Xmx2048m
-          android.useAndroidX=true
-          EOF
-          fi
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4

@@ -28,6 +28,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -408,6 +411,13 @@ class MainActivity : Activity() {
             hint = "موانع الاستخدام"
             setText(selectedSciContraindications)
         }
+        val fetchBtn = Button(this).apply {
+            text = "🌐 جلب تلقائي (openFDA)"
+            setOnClickListener {
+                fetchOpenFdaInfo(selectedSciName, indInput, mechInput, contraInput, this)
+            }
+        }
+        box.addView(fetchBtn)
         box.addView(indInput)
         box.addView(mechInput)
         box.addView(contraInput)
@@ -628,7 +638,20 @@ class MainActivity : Activity() {
         val mechInput = EditText(this).apply { hint = "آلية العمل" }
         val contraInput = EditText(this).apply { hint = "موانع الاستخدام" }
 
+        val fetchBtn = Button(this).apply {
+            text = "🌐 جلب تلقائي (openFDA)"
+            setOnClickListener {
+                val sciName = nameInput.text.toString().trim()
+                if (sciName.isEmpty()) {
+                    toast("اكتب الاسم العلمي أولاً")
+                    return@setOnClickListener
+                }
+                fetchOpenFdaInfo(sciName, indInput, mechInput, contraInput, this)
+            }
+        }
+
         box.addView(nameInput)
+        box.addView(fetchBtn)
         box.addView(indInput)
         box.addView(mechInput)
         box.addView(contraInput)
@@ -655,6 +678,75 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("إلغاء", null)
             .show()
+    }
+
+    // ---- جلب تلقائي من openFDA حسب الاسم العلمي ----
+    private fun fetchOpenFdaInfo(
+        sciName: String,
+        indInput: EditText,
+        mechInput: EditText,
+        contraInput: EditText,
+        button: Button
+    ) {
+        button.isEnabled = false
+        val prevText = button.text
+        button.text = "⏳ جارٍ الجلب..."
+
+        Thread {
+            var resultInd = ""
+            var resultMech = ""
+            var resultContra = ""
+            var errorMsg: String? = null
+
+            try {
+                val encoded = URLEncoder.encode("\"$sciName\"", "UTF-8")
+                val urlStr =
+                    "https://api.fda.gov/drug/label.json?search=(openfda.generic_name:$encoded+OR+openfda.substance_name:$encoded)&limit=1"
+                val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 10000
+                    readTimeout = 10000
+                }
+
+                if (conn.responseCode == 200) {
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    val results = JSONObject(body).optJSONArray("results")
+                    if (results != null && results.length() > 0) {
+                        val item = results.getJSONObject(0)
+                        resultInd = extractFdaField(item, "indications_and_usage")
+                        resultMech = extractFdaField(item, "mechanism_of_action")
+                        resultContra = extractFdaField(item, "contraindications")
+                    } else {
+                        errorMsg = "لم يتم العثور على سجل مطابق في openFDA"
+                    }
+                } else {
+                    errorMsg = "تعذر الوصول للمصدر (رمز ${conn.responseCode})"
+                }
+                conn.disconnect()
+            } catch (e: Exception) {
+                errorMsg = "خطأ في الاتصال: تحقق من الإنترنت"
+            }
+
+            runOnUiThread {
+                button.isEnabled = true
+                button.text = prevText
+
+                if (errorMsg != null) {
+                    toast(errorMsg)
+                } else {
+                    if (resultInd.isNotBlank()) indInput.setText(resultInd)
+                    if (resultMech.isNotBlank()) mechInput.setText(resultMech)
+                    if (resultContra.isNotBlank()) contraInput.setText(resultContra)
+                    toast("تم الجلب (إنجليزي - راجع قبل الحفظ)")
+                }
+            }
+        }.start()
+    }
+
+    private fun extractFdaField(item: JSONObject, key: String): String {
+        val arr = item.optJSONArray(key) ?: return ""
+        val text = arr.optString(0, "").replace("\\s+".toRegex(), " ").trim()
+        return if (text.length > 600) text.take(600) + "..." else text
     }
 
     private fun showAddBrandDialog() {

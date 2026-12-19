@@ -216,7 +216,7 @@ class MainActivity : Activity() {
         rootLayout.addView(topBar)
 
         searchBar = EditText(this).apply {
-            hint = "ابحث بالاسم التجاري أو العلمي أو الاستخدام..."
+            hint = "ابحث بالاسم التجاري أو العلمي أو دواعي الاستخدام..."
             setPadding(28, 20, 28, 20)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -382,12 +382,12 @@ class MainActivity : Activity() {
             ).apply { bottomMargin = 16 }
         }
 
-        val ind = selectedSciIndications.ifBlank { "غير محدد" }
+        val ind = selectedSciIndications.ifBlank { "غير محددة" }
         val mech = selectedSciMechanism.ifBlank { "غير محددة" }
         val contra = selectedSciContraindications.ifBlank { "غير محددة" }
 
         banner.addView(TextView(this).apply {
-            text = "📋 الاستخدام: $ind"
+            text = "📋 دواعي الاستخدام: $ind"
             textSize = 13f
             setTextColor(textPrimary)
             setPadding(0, 0, 0, 6)
@@ -406,7 +406,7 @@ class MainActivity : Activity() {
         })
 
         val editInfoBtn = Button(this).apply {
-            text = "✏️ تعديل الاستخدام / الآلية / الموانع"
+            text = "✏️ تعديل دواعي الاستخدام / الآلية / الموانع"
             textSize = 12f
             setTextColor(textPrimary)
             background = roundBg(imgBgColor, 14f)
@@ -422,7 +422,7 @@ class MainActivity : Activity() {
             setPadding(32, 20, 32, 12)
         }
         val indInput = EditText(this).apply {
-            hint = "الاستخدام"
+            hint = "دواعي الاستخدام"
             setText(selectedSciIndications)
         }
         val mechInput = EditText(this).apply {
@@ -434,7 +434,7 @@ class MainActivity : Activity() {
             setText(selectedSciContraindications)
         }
         val fetchBtn = Button(this).apply {
-            text = "🌐 جلب تلقائي (openFDA)"
+            text = "🌐 جلب تلقائي بالعربية (openFDA)"
             setOnClickListener {
                 fetchOpenFdaInfo(selectedSciName, indInput, mechInput, contraInput, this)
             }
@@ -515,7 +515,7 @@ class MainActivity : Activity() {
 
             val sub = buildString {
                 append("البدائل: $count")
-                if (ind.isNotBlank()) append(" • الاستخدام: $ind")
+                if (ind.isNotBlank()) append(" • دواعي الاستخدام: $ind")
             }
             val card = makeCard(name, sub) {
                 selectedSciId = id
@@ -656,12 +656,12 @@ class MainActivity : Activity() {
             setPadding(32, 20, 32, 12)
         }
         val nameInput = EditText(this).apply { hint = "الاسم العلمي (إجباري - مثال: Amoxicillin)" }
-        val indInput = EditText(this).apply { hint = "الاستخدام" }
+        val indInput = EditText(this).apply { hint = "دواعي الاستخدام" }
         val mechInput = EditText(this).apply { hint = "آلية العمل" }
         val contraInput = EditText(this).apply { hint = "موانع الاستخدام" }
 
         val fetchBtn = Button(this).apply {
-            text = "🌐 جلب تلقائي (openFDA)"
+            text = "🌐 جلب تلقائي بالعربية (openFDA)"
             setOnClickListener {
                 val sciName = nameInput.text.toString().trim()
                 if (sciName.isEmpty()) {
@@ -709,7 +709,7 @@ class MainActivity : Activity() {
         return arabicToGenericMap[normalized] ?: cleaned
     }
 
-    // ---- جلب تلقائي من openFDA حسب الاسم العلمي ----
+    // ---- جلب تلقائي من openFDA + ترجمة عربية قدر الإمكان ----
     private fun fetchOpenFdaInfo(
         sciName: String,
         indInput: EditText,
@@ -720,12 +720,13 @@ class MainActivity : Activity() {
         val queryName = resolveGenericQuery(sciName)
         button.isEnabled = false
         val prevText = button.text
-        button.text = "⏳ جارٍ الجلب..."
+        button.text = "⏳ جارٍ الجلب والترجمة..."
 
         Thread {
             var resultInd = ""
             var resultMech = ""
             var resultContra = ""
+            var translatedCount = 0
             var errorMsg: String? = null
 
             try {
@@ -743,9 +744,25 @@ class MainActivity : Activity() {
                     val results = JSONObject(body).optJSONArray("results")
                     if (results != null && results.length() > 0) {
                         val item = results.getJSONObject(0)
-                        resultInd = extractFdaField(item, "indications_and_usage")
-                        resultMech = extractFdaField(item, "mechanism_of_action")
-                        resultContra = extractFdaField(item, "contraindications")
+                        val rawInd = extractFdaField(item, "indications_and_usage")
+                        val rawMech = extractFdaField(item, "mechanism_of_action")
+                        val rawContra = extractFdaField(item, "contraindications")
+
+                        if (rawInd.isNotBlank()) {
+                            val tr = translateEnToAr(rawInd)
+                            resultInd = tr ?: rawInd
+                            if (tr != null) translatedCount++
+                        }
+                        if (rawMech.isNotBlank()) {
+                            val tr = translateEnToAr(rawMech)
+                            resultMech = tr ?: rawMech
+                            if (tr != null) translatedCount++
+                        }
+                        if (rawContra.isNotBlank()) {
+                            val tr = translateEnToAr(rawContra)
+                            resultContra = tr ?: rawContra
+                            if (tr != null) translatedCount++
+                        }
                     } else {
                         errorMsg = "لم يتم العثور على سجل مطابق لـ $queryName"
                     }
@@ -767,7 +784,12 @@ class MainActivity : Activity() {
                     if (resultInd.isNotBlank()) indInput.setText(resultInd)
                     if (resultMech.isNotBlank()) mechInput.setText(resultMech)
                     if (resultContra.isNotBlank()) contraInput.setText(resultContra)
-                    toast("تم الجلب عبر $queryName (إنجليزي - راجع قبل الحفظ)")
+
+                    if (translatedCount > 0) {
+                        toast("تم الجلب والترجمة للعربية — راجع قبل الحفظ")
+                    } else {
+                        toast("تم الجلب (تعذرت الترجمة على الشبكة الحالية)")
+                    }
                 }
             }
         }.start()
@@ -775,8 +797,65 @@ class MainActivity : Activity() {
 
     private fun extractFdaField(item: JSONObject, key: String): String {
         val arr = item.optJSONArray(key) ?: return ""
-        val text = arr.optString(0, "").replace("\\s+".toRegex(), " ").trim()
-        return if (text.length > 600) text.take(600) + "..." else text
+        var text = arr.optString(0, "")
+            .replace(Regex("(?i)^\\s*\\d+\\s*(INDICATIONS AND USAGE|MECHANISM OF ACTION|CONTRAINDICATIONS)\\s*"), "")
+            .replace("\\s+".toRegex(), " ")
+            .trim()
+        if (text.length > 480) text = text.take(480) + "..."
+        return text
+    }
+
+    private fun translateEnToAr(text: String): String? {
+        return try {
+            val chunks = splitTextForTranslation(text, 420)
+            val translatedChunks = mutableListOf<String>()
+
+            for (chunk in chunks) {
+                val q = URLEncoder.encode(chunk, "UTF-8")
+                val url = URL("https://api.mymemory.translated.net/get?q=$q&langpair=en|ar")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 12000
+                    readTimeout = 12000
+                }
+                if (conn.responseCode == 200) {
+                    val jsonStr = conn.inputStream.bufferedReader().use { it.readText() }
+                    val translated = JSONObject(jsonStr)
+                        .optJSONObject("responseData")
+                        ?.optString("translatedText", "")
+                        ?.trim()
+                    conn.disconnect()
+                    if (!translated.isNullOrBlank()) {
+                        translatedChunks.add(translated)
+                    } else {
+                        return null
+                    }
+                } else {
+                    conn.disconnect()
+                    return null
+                }
+            }
+            translatedChunks.joinToString(" ")
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun splitTextForTranslation(text: String, maxLen: Int): List<String> {
+        if (text.length <= maxLen) return listOf(text)
+        val out = mutableListOf<String>()
+        var idx = 0
+        while (idx < text.length) {
+            val end = minOf(idx + maxLen, text.length)
+            var cut = end
+            if (end < text.length) {
+                val space = text.lastIndexOf(' ', end)
+                if (space > idx + 60) cut = space
+            }
+            out.add(text.substring(idx, cut).trim())
+            idx = cut
+        }
+        return out.filter { it.isNotEmpty() }
     }
 
     private fun showAddBrandDialog() {
@@ -1012,7 +1091,7 @@ class MainActivity : Activity() {
             append("الدواء: $brandName")
             if (sciName.isNotEmpty()) append("\nالاسم العلمي (البدائل): $sciName")
             if (details.isNotEmpty()) append("\n$details")
-            if (indications.isNotEmpty()) append("\nالاستخدام: $indications")
+            if (indications.isNotEmpty()) append("\nدواعي الاستخدام: $indications")
             if (mechanism.isNotEmpty()) append("\nآلية العمل: $mechanism")
             if (contraindications.isNotEmpty()) append("\nموانع الاستخدام: $contraindications")
         }

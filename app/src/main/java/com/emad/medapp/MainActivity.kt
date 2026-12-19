@@ -129,6 +129,28 @@ class MainActivity : Activity() {
     private val accentColor = Color.parseColor("#2A9D8F")
     private val dangerColor = Color.parseColor("#E76F51")
 
+    // خريطة مساعدة لتحويل أشهر الأسماء العلمية العربية إلى الإنجليزية قبل الاستعلام
+    private val arabicToGenericMap = mapOf(
+        "اموكساسلين" to "Amoxicillin",
+        "أموكساسلين" to "Amoxicillin",
+        "اموكسيسيلين" to "Amoxicillin",
+        "أموكسيسيلين" to "Amoxicillin",
+        "باراسيتامول" to "Acetaminophen",
+        "اسيتامينوفين" to "Acetaminophen",
+        "ايبوبروفين" to "Ibuprofen",
+        "إيبوبروفين" to "Ibuprofen",
+        "ازيثرومايسين" to "Azithromycin",
+        "أزيثرومايسين" to "Azithromycin",
+        "سيبروفلوكساسين" to "Ciprofloxacin",
+        "مترونيدازول" to "Metronidazole",
+        "اوميبرازول" to "Omeprazole",
+        "أوميبرازول" to "Omeprazole",
+        "ديكلوفيناك" to "Diclofenac",
+        "سيفكسيم" to "Cefixime",
+        "سيفتریاكسون" to "Ceftriaxone",
+        "سيفترياكسون" to "Ceftriaxone"
+    )
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         db = MedDbHelper(this)
@@ -680,6 +702,13 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun resolveGenericQuery(rawName: String): String {
+        val cleaned = rawName.trim()
+        arabicToGenericMap[cleaned]?.let { return it }
+        val normalized = cleaned.replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا')
+        return arabicToGenericMap[normalized] ?: cleaned
+    }
+
     // ---- جلب تلقائي من openFDA حسب الاسم العلمي ----
     private fun fetchOpenFdaInfo(
         sciName: String,
@@ -688,6 +717,7 @@ class MainActivity : Activity() {
         contraInput: EditText,
         button: Button
     ) {
+        val queryName = resolveGenericQuery(sciName)
         button.isEnabled = false
         val prevText = button.text
         button.text = "⏳ جارٍ الجلب..."
@@ -699,13 +729,13 @@ class MainActivity : Activity() {
             var errorMsg: String? = null
 
             try {
-                val encoded = URLEncoder.encode("\"$sciName\"", "UTF-8")
+                val encoded = URLEncoder.encode("\"$queryName\"", "UTF-8")
                 val urlStr =
                     "https://api.fda.gov/drug/label.json?search=(openfda.generic_name:$encoded+OR+openfda.substance_name:$encoded)&limit=1"
                 val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
-                    connectTimeout = 10000
-                    readTimeout = 10000
+                    connectTimeout = 20000
+                    readTimeout = 20000
                 }
 
                 if (conn.responseCode == 200) {
@@ -717,14 +747,14 @@ class MainActivity : Activity() {
                         resultMech = extractFdaField(item, "mechanism_of_action")
                         resultContra = extractFdaField(item, "contraindications")
                     } else {
-                        errorMsg = "لم يتم العثور على سجل مطابق في openFDA"
+                        errorMsg = "لم يتم العثور على سجل مطابق لـ $queryName"
                     }
                 } else {
                     errorMsg = "تعذر الوصول للمصدر (رمز ${conn.responseCode})"
                 }
                 conn.disconnect()
             } catch (e: Exception) {
-                errorMsg = "خطأ في الاتصال: تحقق من الإنترنت"
+                errorMsg = "خطأ: ${e.javaClass.simpleName} - ${e.message ?: "تحقق من الإنترنت"}"
             }
 
             runOnUiThread {
@@ -737,7 +767,7 @@ class MainActivity : Activity() {
                     if (resultInd.isNotBlank()) indInput.setText(resultInd)
                     if (resultMech.isNotBlank()) mechInput.setText(resultMech)
                     if (resultContra.isNotBlank()) contraInput.setText(resultContra)
-                    toast("تم الجلب (إنجليزي - راجع قبل الحفظ)")
+                    toast("تم الجلب عبر $queryName (إنجليزي - راجع قبل الحفظ)")
                 }
             }
         }.start()

@@ -35,7 +35,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 // ==================== 1. قاعدة البيانات المحلية (SQLite) ====================
-class MedDbHelper(context: Context) : SQLiteOpenHelper(context, "med_catalog.db", null, 5) {
+class MedDbHelper(context: Context) : SQLiteOpenHelper(context, "med_catalog.db", null, 6) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""
             CREATE TABLE categories (
@@ -54,6 +54,7 @@ class MedDbHelper(context: Context) : SQLiteOpenHelper(context, "med_catalog.db"
                 indications TEXT DEFAULT '',
                 mechanism TEXT DEFAULT '',
                 contraindications TEXT DEFAULT '',
+                interactions TEXT DEFAULT '',
                 image_path TEXT,
                 FOREIGN KEY(category_id) REFERENCES categories(id) ON DELETE CASCADE
             )
@@ -88,6 +89,9 @@ class MedDbHelper(context: Context) : SQLiteOpenHelper(context, "med_catalog.db"
         if (oldVersion < 5) {
             db.execSQL("ALTER TABLE scientific_names ADD COLUMN generation TEXT DEFAULT 'عام / غير محدد'")
         }
+        if (oldVersion < 6) {
+            db.execSQL("ALTER TABLE scientific_names ADD COLUMN interactions TEXT DEFAULT ''")
+        }
     }
 
     override fun onConfigure(db: SQLiteDatabase) {
@@ -103,13 +107,17 @@ private data class SciInfoRow(
     val indications: String,
     val mechanism: String,
     val contraindications: String,
+    val interactions: String,
     val imagePath: String?
 )
 
-private data class ParsedClassification(
+private data class DrugTreeProfile(
     val categoryName: String,
     val generationName: String,
-    val classificationText: String
+    val classificationText: String,
+    val mechanismHint: String,
+    val contraindicationsHint: String,
+    val interactionsHint: String
 )
 
 // ==================== 2. الواجهة والمنطق الكامل ====================
@@ -117,6 +125,7 @@ class MainActivity : Activity() {
 
     private lateinit var db: MedDbHelper
     private lateinit var rootLayout: LinearLayout
+    private lateinit var brandHeader: TextView
     private lateinit var topBar: LinearLayout
     private lateinit var headerTitle: TextView
     private lateinit var backBtn: Button
@@ -137,11 +146,12 @@ class MainActivity : Activity() {
     private lateinit var indInput: EditText
     private lateinit var mechInput: EditText
     private lateinit var contraInput: EditText
+    private lateinit var interInput: EditText
     private lateinit var sciPreview: ImageView
     private lateinit var saveEntryBtn: Button
     private lateinit var backupBtn: Button
 
-    // 0 = صفحة الإدخال والجلب الأولى، 1 = العائلات، 2 = الأجيال داخل العائلة، 3 = الأصناف داخل الجيل، 4 = تفاصيل الصنف والبدائل
+    // 0 = صفحة الإدخال والجلب الأولى، 1 = العائلات، 2 = الأجيال، 3 = الأصناف، 4 = تفاصيل الصنف والبدائل
     private var currentLevel = 0
     private var selectedCatId = -1L
     private var selectedCatName = ""
@@ -154,6 +164,7 @@ class MainActivity : Activity() {
     private var selectedSciInd = ""
     private var selectedSciMech = ""
     private var selectedSciContra = ""
+    private var selectedSciInter = ""
     private var selectedSciImg: String? = null
 
     private var currentEntryImgPath: String? = null
@@ -198,28 +209,95 @@ class MainActivity : Activity() {
         "سيفترياكسون" to "Ceftriaxone"
     )
 
-    private val localClassMap = mapOf(
-        "amoxicillin" to ParsedClassification("مضادات حيوية", "الجيل المطوّر (بنسلينات أمينية)", "مضاد حيوي — بيتا لاكتام / بنسلينات أمينية"),
-        "ampicillin" to ParsedClassification("مضادات حيوية", "الجيل المطوّر (بنسلينات أمينية)", "مضاد حيوي — بيتا لاكتام / بنسلينات أمينية"),
-        "cephalexin" to ParsedClassification("مضادات حيوية", "الجيل الأول (سيفالوسبورينات)", "مضاد حيوي — سيفالوسبورينات"),
-        "cefadroxil" to ParsedClassification("مضادات حيوية", "الجيل الأول (سيفالوسبورينات)", "مضاد حيوي — سيفالوسبورينات"),
-        "cefuroxime" to ParsedClassification("مضادات حيوية", "الجيل الثاني (سيفالوسبورينات)", "مضاد حيوي — سيفالوسبورينات"),
-        "cefixime" to ParsedClassification("مضادات حيوية", "الجيل الثالث (سيفالوسبورينات)", "مضاد حيوي — سيفالوسبورينات"),
-        "ceftriaxone" to ParsedClassification("مضادات حيوية", "الجيل الثالث (سيفالوسبورينات)", "مضاد حيوي — سيفالوسبورينات"),
-        "cefotaxime" to ParsedClassification("مضادات حيوية", "الجيل الثالث (سيفالوسبورينات)", "مضاد حيوي — سيفالوسبورينات"),
-        "cefepime" to ParsedClassification("مضادات حيوية", "الجيل الرابع (سيفالوسبورينات)", "مضاد حيوي — سيفالوسبورينات"),
-        "ceftaroline" to ParsedClassification("مضادات حيوية", "الجيل الخامس (سيفالوسبورينات)", "مضاد حيوي — سيفالوسبورينات"),
-        "azithromycin" to ParsedClassification("مضادات حيوية", "الجيل الثاني / أزاليدات (ماكروليدات)", "مضاد حيوي — ماكروليدات"),
-        "erythromycin" to ParsedClassification("مضادات حيوية", "الجيل الأول (ماكروليدات)", "مضاد حيوي — ماكروليدات"),
-        "clarithromycin" to ParsedClassification("مضادات حيوية", "الجيل الثاني (ماكروليدات)", "مضاد حيوي — ماكروليدات"),
-        "ciprofloxacin" to ParsedClassification("مضادات حيوية", "الجيل الثاني (فلوروكينولونات)", "مضاد حيوي — فلوروكينولونات"),
-        "levofloxacin" to ParsedClassification("مضادات حيوية", "الجيل الثالث (فلوروكينولونات)", "مضاد حيوي — فلوروكينولونات"),
-        "moxifloxacin" to ParsedClassification("مضادات حيوية", "الجيل الرابع (فلوروكينولونات)", "مضاد حيوي — فلوروكينولونات"),
-        "metronidazole" to ParsedClassification("مضادات حيوية ولاهوائيات", "نيتروإيميدازول", "مضاد حيوي — نيتروإيميدازول"),
-        "acetaminophen" to ParsedClassification("مسكنات وخافضات حرارة", "بارا-أمينوفينول", "مسكن وخافض حرارة"),
-        "ibuprofen" to ParsedClassification("مضادات التهاب غير ستيرويدية", "حمض البروبيونيك", "NSAID"),
-        "diclofenac" to ParsedClassification("مضادات التهاب غير ستيرويدية", "مشتقات حمض الخليك", "NSAID"),
-        "omeprazole" to ParsedClassification("الجهاز الهضمي والحموضة", "مثبطات مضخة البروتون (PPI)", "مثبط مضخة البروتون")
+    private val treeProfiles = mapOf(
+        "amoxicillin" to DrugTreeProfile(
+            categoryName = "مضادات البكتيريا — بيتا لاكتام",
+            generationName = "البنسلينات الأمينية (الجيل المطوّر)",
+            classificationText = "مضادات البكتيريا ← بيتا لاكتام ← بنسلينات أمينية",
+            mechanismHint = "يرتبط ببروتينات رابطة للبنسلين (PBPs) فيمنع بناء جدار الخلية البكتيرية (قاتل للبكتيريا)؛ ومع الكلافولانات يُثبّط إنزيمات بيتا-لاكتاماز.",
+            contraindicationsHint = "فرط تحسس شديد سابق للبنسلينات أو بيتا-لاكتام، أو يرقان ركودي/خلل كبدي سابق مرتبط بالكلافولانات.",
+            interactionsHint = "ميثوتريكسات (يرفع السمية)، وارفارين/مميعات (تغيّر INR)، ألوبيورينول (يزيد الطفح)، بروبينيسيد."
+        ),
+        "cephalexin" to DrugTreeProfile(
+            categoryName = "مضادات البكتيريا — بيتا لاكتام",
+            generationName = "السيفالوسبورينات — الجيل الأول",
+            classificationText = "مضادات البكتيريا ← بيتا لاكتام ← سيفالوسبورينات (الجيل 1)",
+            mechanismHint = "يثبّط تصنيع جدار الخلية البكتيرية بالارتباط بـ PBPs، بفعالية قوية ضد موجبات الجرام.",
+            contraindicationsHint = "حساسية مفرطة سابقة للسيفالوسبورينات أو تفاعل تأقي شديد للبنسلينات.",
+            interactionsHint = "بروبينيسيد، ميتفورمين (قد يرفع تركيزه)، مضادات التخثر."
+        ),
+        "cefuroxime" to DrugTreeProfile(
+            categoryName = "مضادات البكتيريا — بيتا لاكتام",
+            generationName = "السيفالوسبورينات — الجيل الثاني",
+            classificationText = "مضادات البكتيريا ← بيتا لاكتام ← سيفالوسبورينات (الجيل 2)",
+            mechanismHint = "يمنع بناء جدار الخلية البكتيرية مع ثبات أفضل تجاه بعض بيتا-لاكتاماز مقارنة بالجيل الأول.",
+            contraindicationsHint = "فرط تحسس شديد للسيفالوسبورينات.",
+            interactionsHint = "مضادات الحموضة/PPIs (تقلل امتصاص الأكسيتيل الفموي)، وارفارين، مدرات البول القوية."
+        ),
+        "cefixime" to DrugTreeProfile(
+            categoryName = "مضادات البكتيريا — بيتا لاكتام",
+            generationName = "السيفالوسبورينات — الجيل الثالث",
+            classificationText = "مضادات البكتيريا ← بيتا لاكتام ← سيفالوسبورينات (الجيل 3)",
+            mechanismHint = "يثبّط جدار الخلية البكتيرية بفعالية عالية ضد سالبات الجرام.",
+            contraindicationsHint = "فرط تحسس شديد للسيفالوسبورينات.",
+            interactionsHint = "وارفارين، كاربامازيبين (قد يرفع مستواه)."
+        ),
+        "ceftriaxone" to DrugTreeProfile(
+            categoryName = "مضادات البكتيريا — بيتا لاكتام",
+            generationName = "السيفالوسبورينات — الجيل الثالث",
+            classificationText = "مضادات البكتيريا ← بيتا لاكتام ← سيفالوسبورينات (الجيل 3)",
+            mechanismHint = "يثبّط بناء جدار الخلية البكتيرية مع عمر نصفي طويل.",
+            contraindicationsHint = "فرط تحسس شديد للسيفالوسبورينات؛ يُمنع خلطه بمحاليل كالسيوم وريدية لدى حديثي الولادة.",
+            interactionsHint = "محاليل الكالسيوم الوريدية، وارفارين، أمينوغليكوزيدات (لا تُخلط في نفس المحلول)."
+        ),
+        "azithromycin" to DrugTreeProfile(
+            categoryName = "مضادات البكتيريا — ماكروليدات",
+            generationName = "الجيل الثاني / أزاليدات",
+            classificationText = "مضادات البكتيريا ← ماكروليدات ← أزاليدات",
+            mechanismHint = "يرتبط بالوحدة الريبوسومية 50S فيثبّط تصنيع البروتين البكتيري.",
+            contraindicationsHint = "يرقان ركودي/خلل كبدي سابق مع أزيثروميسين، أو إطالة QT شديدة.",
+            interactionsHint = "أدوية مطيلة لـ QT، ديجوكسين، وارفارين، مضادات الحموضة المحتوية على ألومنيوم/مغنيسيوم."
+        ),
+        "ciprofloxacin" to DrugTreeProfile(
+            categoryName = "مضادات البكتيريا — فلوروكينولونات",
+            generationName = "الجيل الثاني",
+            classificationText = "مضادات البكتيريا ← فلوروكينولونات (الجيل 2)",
+            mechanismHint = "يثبّط إنزيمي DNA gyrase و topoisomerase IV فيمنع تضاعف DNA البكتيري.",
+            contraindicationsHint = "حساسية للكينولونات؛ يُتجنب إلا عند الضرورة لخطر اعتلال الأوتار والاعتلال العصبي.",
+            interactionsHint = "الكالسيوم/الحديد/الألومنيوم/المغنيسيوم (تقلل الامتصاص بشدة)، ثيوفيلين، تيزانيدين، وارفارين."
+        ),
+        "metronidazole" to DrugTreeProfile(
+            categoryName = "مضادات البكتيريا — لاهوائيات وطفيليات",
+            generationName = "نيتروإيميدازول",
+            classificationText = "مضادات البكتيريا ← لاهوائيات ← نيتروإيميدازول",
+            mechanismHint = "يُختزل داخل الكائنات اللاهوائية فيُحدث تلفاً في الحمض النووي DNA.",
+            contraindicationsHint = "فرط التحسس له، والثلث الأول من الحمل في بعض الدواعي.",
+            interactionsHint = "وارفارين، ليثيوم، فينيتوين، سيكلوسبورين."
+        ),
+        "acetaminophen" to DrugTreeProfile(
+            categoryName = "الجهاز العصبي والألم — مسكنات وخافضات حرارة",
+            generationName = "مشتقات بارا-أمينوفينول",
+            classificationText = "مسكنات وخافضات حرارة ← بارا-أمينوفينول",
+            mechanismHint = "يُثبّط تصنيع البروستاجلاندين مركزياً في الجهاز العصبي المركزي لخفض الحرارة وتسكين الألم.",
+            contraindicationsHint = "قصور كبدي حاد أو حساسية للمادة الفعّالة.",
+            interactionsHint = "وارفارين (مع الاستخدام المتكرر بجرعات عالية)، أدوية محفزة للإنزيمات الكبدية."
+        ),
+        "ibuprofen" to DrugTreeProfile(
+            categoryName = "الجهاز العصبي والألم — مضادات التهاب غير ستيرويدية",
+            generationName = "مشتقات حمض البروبيونيك (NSAIDs)",
+            classificationText = "مضادات التهاب غير ستيرويدية ← حمض البروبيونيك",
+            mechanismHint = "يثبّط إنزيمي COX-1 و COX-2 فيقلل إنتاج البروستاجلاندين المسببة للألم والالتهاب.",
+            contraindicationsHint = "قرحة/نزف هضمي نشط، قصور كلوي أو قلبي شديد، ربو مرتبط بـ NSAIDs.",
+            interactionsHint = "مميعات الدم، أسبرين (قد يقلل حمايته القلبية)، مثبطات ACE ومدرات البول، ليثيوم، ميثوتريكسات."
+        ),
+        "omeprazole" to DrugTreeProfile(
+            categoryName = "الجهاز الهضمي — الحموضة والقرحة",
+            generationName = "مثبطات مضخة البروتون (PPIs)",
+            classificationText = "الجهاز الهضمي ← مثبطات مضخة البروتون",
+            mechanismHint = "يرتبط بشكل غير عكسي بمضخة H+/K+-ATPase في الخلايا الجدارية للمعدة فيمنع إفراز الحمض.",
+            contraindicationsHint = "فرط تحسس لمثبطات مضخة البروتون.",
+            interactionsHint = "كلوبيدوغريل (يقلل تفعيله)، ميثوتريكسات، أدوية تعتمد على حموضة المعدة للامتصاص."
+        )
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -231,10 +309,22 @@ class MainActivity : Activity() {
 
         rootLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 30, 24, 22)
+            setPadding(24, 24, 24, 22)
         }
 
-        // الشريط العلوي
+        // شريط اسم التطبيق في أعلى الصفحة
+        brandHeader = TextView(this).apply {
+            text = "Emad faisal drugs"
+            textSize = 20f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(16, 12, 16, 12)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 10 }
+        }
+        rootLayout.addView(brandHeader)
+
         topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -249,13 +339,13 @@ class MainActivity : Activity() {
         }
         headerTitle = TextView(this).apply {
             text = "إضافة وجلب صنف"
-            textSize = 18f
+            textSize = 17f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         catalogBtn = Button(this).apply {
-            text = "📚 العائلات"
+            text = "🌳 الشجرة"
             textSize = 12f
             setPadding(14, 8, 14, 8)
             setOnClickListener {
@@ -292,9 +382,8 @@ class MainActivity : Activity() {
         topBar.addView(editToggleBtn)
         rootLayout.addView(topBar)
 
-        // محرك البحث (يعمل في كل الصفحات)
         searchBar = EditText(this).apply {
-            hint = "🔍 ابحث بالاسم العلمي، التجاري، العائلة، الجيل، أو الاستخدام..."
+            hint = "🔍 ابحث بالاسم العلمي، التجاري، الشجرة، الجيل، أو الاستخدام..."
             setPadding(26, 18, 26, 18)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -311,13 +400,11 @@ class MainActivity : Activity() {
         }
         rootLayout.addView(searchBar)
 
-        // منطقة التمرير
         scrollView = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
         val contentHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
-        // لوحة الصفحة الأولى (نفس تجربة إضافة وجلب الصنف مباشرة)
         entryPanel = buildEntryPanel()
         mainContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
@@ -341,7 +428,7 @@ class MainActivity : Activity() {
             setPadding(16, 16, 16, 16)
         }
         fetchBtn = Button(this).apply {
-            text = "🌐 جلب تلقائي + فرز العائلة والجيل (openFDA)"
+            text = "🌐 جلب تلقائي + فرز الشجرة والجيل (openFDA)"
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(
@@ -357,7 +444,7 @@ class MainActivity : Activity() {
             }
         }
         classInput = EditText(this).apply {
-            hint = "التصنيف / العائلة والجيل (يُفرز تلقائياً)"
+            hint = "شجرة التصنيف (العائلة ← الفرع ← الجيل)"
             setPadding(16, 14, 16, 14)
         }
         brandsInput = EditText(this).apply {
@@ -369,11 +456,15 @@ class MainActivity : Activity() {
             setPadding(16, 14, 16, 14)
         }
         mechInput = EditText(this).apply {
-            hint = "آلية العمل"
+            hint = "آلية العمل (كيف يشتغل الدواء)"
             setPadding(16, 14, 16, 14)
         }
         contraInput = EditText(this).apply {
             hint = "موانع الاستخدام"
+            setPadding(16, 14, 16, 14)
+        }
+        interInput = EditText(this).apply {
+            hint = "التداخلات الدوائية"
             setPadding(16, 14, 16, 14)
         }
 
@@ -425,7 +516,7 @@ class MainActivity : Activity() {
             ).apply { topMargin = 16 }
         }
         saveEntryBtn = Button(this).apply {
-            text = "💾 حفظ وفتح العائلة والجيل"
+            text = "💾 حفظ وفتح الشجرة"
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f).apply {
@@ -448,6 +539,7 @@ class MainActivity : Activity() {
         panel.addView(indInput)
         panel.addView(mechInput)
         panel.addView(contraInput)
+        panel.addView(interInput)
         panel.addView(sciPreview)
         panel.addView(imgRow)
         panel.addView(bottomRow)
@@ -476,6 +568,9 @@ class MainActivity : Activity() {
         rootLayout.setBackgroundColor(bgColor)
         themeBtn.text = if (isDarkMode) "☀️" else "🌙"
 
+        brandHeader.setTextColor(accentColor)
+        brandHeader.background = roundBg(cardColor, 16f)
+
         for (b in listOf(backBtn, catalogBtn, themeBtn, editToggleBtn, backupBtn)) {
             b.setTextColor(textPrimary)
             b.background = roundBg(cardColor, 16f)
@@ -486,7 +581,7 @@ class MainActivity : Activity() {
         searchBar.background = roundBg(cardColor, 18f)
 
         entryPanel.background = roundBg(cardColor, 20f)
-        for (et in listOf(sciNameInput, classInput, brandsInput, indInput, mechInput, contraInput)) {
+        for (et in listOf(sciNameInput, classInput, brandsInput, indInput, mechInput, contraInput, interInput)) {
             et.setTextColor(textPrimary)
             et.setHintTextColor(textSecondary)
         }
@@ -516,7 +611,7 @@ class MainActivity : Activity() {
             1 -> {
                 entryPanel.visibility = View.GONE
                 backBtn.visibility = View.VISIBLE
-                headerTitle.text = "العائلات العلاجية"
+                headerTitle.text = "شجرة العائلات"
                 loadCategories()
             }
             2 -> {
@@ -528,7 +623,7 @@ class MainActivity : Activity() {
             3 -> {
                 entryPanel.visibility = View.GONE
                 backBtn.visibility = View.VISIBLE
-                headerTitle.text = "$selectedGenName"
+                headerTitle.text = selectedGenName
                 loadScientificByGeneration(selectedCatId, selectedGenName)
             }
             4 -> {
@@ -547,12 +642,7 @@ class MainActivity : Activity() {
             return
         }
         if (currentLevel > 0) {
-            currentLevel = when (currentLevel) {
-                4 -> 3
-                3 -> 2
-                2 -> 1
-                else -> 0
-            }
+            currentLevel--
             refreshView()
         }
     }
@@ -562,7 +652,7 @@ class MainActivity : Activity() {
         else super.onBackPressed()
     }
 
-    // ==================== الجلب والفرز التلقائي ====================
+    // ==================== الجلب والتنظيف والفرز ====================
     private fun resolveGenericQuery(rawName: String): String {
         val cleaned = rawName.trim()
         arabicToGenericMap[cleaned]?.let { return it }
@@ -570,21 +660,19 @@ class MainActivity : Activity() {
         return arabicToGenericMap[normalized] ?: cleaned
     }
 
-    private fun parseClassification(queryName: String, item: JSONObject?): ParsedClassification {
+    private fun matchTreeProfile(queryName: String, item: JSONObject?): DrugTreeProfile {
         val lower = queryName.lowercase(Locale.US)
-        localClassMap.entries.firstOrNull { (k, _) -> lower.contains(k) }?.let { return it.value }
+        treeProfiles.entries.firstOrNull { (k, _) -> lower.contains(k) }?.let { return it.value }
 
-        val openFda = item?.optJSONObject("openfda")
-        val epc = openFda?.optJSONArray("pharm_class_epc")?.optString(0, "")
-            ?.replace(Regex("\\s*\\[[^]]*\\]"), "")?.trim() ?: ""
-        val gen = if (epc.isNotBlank()) (translateEnToAr(epc) ?: epc) else "عام / غير محدد"
+        val epc = item?.optJSONObject("openfda")?.optJSONArray("pharm_class_epc")
+            ?.optString(0, "")?.replace(Regex("\\s*\\[[^]]*\\]"), "")?.trim() ?: ""
+        val gen = if (epc.isNotBlank()) cleanTranslatedText(translateEnToAr(epc) ?: epc) else "عام / غير محدد"
         val cat = when {
-            lower.contains("cillin") || lower.contains("cef") || lower.contains("mycin") || lower.contains("floxacin") -> "مضادات حيوية"
-            epc.contains("antibacterial", true) -> "مضادات حيوية"
+            lower.contains("cillin") || lower.contains("cef") || lower.contains("mycin") || lower.contains("floxacin") -> "مضادات البكتيريا"
+            epc.contains("antibacterial", true) -> "مضادات البكتيريا"
             else -> "أصناف متنوعة"
         }
-        val text = if (epc.isNotBlank()) "$cat — $gen" else cat
-        return ParsedClassification(cat, gen, text)
+        return DrugTreeProfile(cat, gen, if (epc.isNotBlank()) "$cat ← $gen" else cat, "", "", "")
     }
 
     private fun fetchAndClassify(sciName: String) {
@@ -594,10 +682,11 @@ class MainActivity : Activity() {
         fetchBtn.text = "⏳ جارٍ الجلب والفرز..."
 
         Thread {
-            var parsed = ParsedClassification("أصناف متنوعة", "عام / غير محدد", "")
+            var profile = DrugTreeProfile("أصناف متنوعة", "عام / غير محدد", "", "", "", "")
             var ind = ""
             var mech = ""
             var contra = ""
+            var inter = ""
             var err: String? = null
 
             try {
@@ -614,15 +703,17 @@ class MainActivity : Activity() {
                     val results = JSONObject(body).optJSONArray("results")
                     if (results != null && results.length() > 0) {
                         val item = results.getJSONObject(0)
-                        parsed = parseClassification(queryName, item)
+                        profile = matchTreeProfile(queryName, item)
 
                         val rawInd = extractFdaField(item, "indications_and_usage")
                         val rawMech = extractFdaField(item, "mechanism_of_action")
                         val rawContra = extractFdaField(item, "contraindications")
+                        val rawInter = extractFdaField(item, "drug_interactions")
 
-                        if (rawInd.isNotBlank()) ind = translateEnToAr(rawInd) ?: rawInd
-                        if (rawMech.isNotBlank()) mech = translateEnToAr(rawMech) ?: rawMech
-                        if (rawContra.isNotBlank()) contra = translateEnToAr(rawContra) ?: rawContra
+                        if (rawInd.isNotBlank()) ind = cleanTranslatedText(translateEnToAr(rawInd) ?: rawInd)
+                        mech = if (rawMech.isNotBlank()) cleanTranslatedText(translateEnToAr(rawMech) ?: rawMech) else profile.mechanismHint
+                        contra = if (rawContra.isNotBlank()) cleanTranslatedText(translateEnToAr(rawContra) ?: rawContra) else profile.contraindicationsHint
+                        inter = if (rawInter.isNotBlank()) cleanTranslatedText(translateEnToAr(rawInter) ?: rawInter) else profile.interactionsHint
                     } else {
                         err = "لم يُعثر على سجل لـ $queryName"
                     }
@@ -640,11 +731,12 @@ class MainActivity : Activity() {
                 if (err != null) {
                     toast(err)
                 } else {
-                    classInput.setText(parsed.classificationText)
+                    classInput.setText(profile.classificationText)
                     if (ind.isNotBlank()) indInput.setText(ind)
                     if (mech.isNotBlank()) mechInput.setText(mech)
                     if (contra.isNotBlank()) contraInput.setText(contra)
-                    toast("تم الجلب: ${parsed.categoryName} ← ${parsed.generationName}")
+                    if (inter.isNotBlank()) interInput.setText(inter)
+                    toast("تم الفرز: ${profile.categoryName} ← ${profile.generationName}")
                 }
             }
         }.start()
@@ -653,12 +745,17 @@ class MainActivity : Activity() {
     private fun extractFdaField(item: JSONObject, key: String): String {
         val arr = item.optJSONArray(key) ?: return ""
         var text = arr.optString(0, "")
-            .replace(Regex("(?i)^\\s*\\d+\\s*(INDICATIONS AND USAGE|MECHANISM OF ACTION|CONTRAINDICATIONS)\\s*"), "")
+            .replace(Regex("(?i)^\\s*\\d+\\s*(INDICATIONS AND USAGE|MECHANISM OF ACTION|CONTRAINDICATIONS|DRUG INTERACTIONS)\\s*"), "")
             .replace("\\s+".toRegex(), " ")
             .trim()
         if (text.length > 480) text = text.take(480) + "..."
         return text
     }
+
+    private fun cleanTranslatedText(raw: String): String =
+        raw.replace(Regex("[^\\p{L}\\p{N}\\s.,،؛:()\\-/%←]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
 
     private fun translateEnToAr(text: String): String? {
         return try {
@@ -687,30 +784,27 @@ class MainActivity : Activity() {
             toast("الرجاء كتابة الاسم العلمي")
             return
         }
-        val classText = classInput.text.toString().trim()
-        val parsed = parseClassification(name, null).let { local ->
-            if (classText.isNotBlank()) {
-                val gen = classText.substringAfter("—", classText).trim().ifBlank { local.generationName }
-                val cat = if (classText.contains("—")) classText.substringBefore("—").trim().ifBlank { local.categoryName } else local.categoryName
-                ParsedClassification(cat, gen, classText)
-            } else local
-        }
+        val profile = matchTreeProfile(name, null)
+        val classText = classInput.text.toString().trim().ifBlank { profile.classificationText }
+        val catName = if (classText.contains("←")) classText.substringBefore("←").trim().ifBlank { profile.categoryName } else profile.categoryName
+        val genName = if (classText.contains("←")) classText.substringAfterLast("←").trim().ifBlank { profile.generationName } else profile.generationName
 
         val wdb = db.writableDatabase
-        var catId = findIdByName(wdb, "categories", parsed.categoryName)
+        var catId = findIdByName(wdb, "categories", catName)
         if (catId == -1L) {
-            catId = wdb.insert("categories", null, ContentValues().apply { put("name", parsed.categoryName) })
+            catId = wdb.insert("categories", null, ContentValues().apply { put("name", catName) })
         }
 
         val cv = ContentValues().apply {
             put("category_id", catId)
             put("name", name)
-            put("generation", parsed.generationName)
-            put("classification", parsed.classificationText)
+            put("generation", genName)
+            put("classification", classText)
             put("brands_summary", brandsInput.text.toString().trim())
             put("indications", indInput.text.toString().trim())
             put("mechanism", mechInput.text.toString().trim())
             put("contraindications", contraInput.text.toString().trim())
+            put("interactions", interInput.text.toString().trim())
             put("image_path", currentEntryImgPath)
         }
         val existingId = findIdByName(wdb, "scientific_names", name)
@@ -721,20 +815,14 @@ class MainActivity : Activity() {
             existingId
         }
 
-        // تفريغ الحقول للجاهزية لإدخال صنف آخر
-        sciNameInput.setText("")
-        classInput.setText("")
-        brandsInput.setText("")
-        indInput.setText("")
-        mechInput.setText("")
-        contraInput.setText("")
+        sciNameInput.setText(""); classInput.setText(""); brandsInput.setText("")
+        indInput.setText(""); mechInput.setText(""); contraInput.setText(""); interInput.setText("")
         currentEntryImgPath = null
         sciPreview.setImageDrawable(null)
 
-        // فتح صفحة العائلة ← الجيل ← الصنف
         selectedCatId = catId
-        selectedCatName = parsed.categoryName
-        selectedGenName = parsed.generationName
+        selectedCatName = catName
+        selectedGenName = genName
         selectedSciId = sciId
         selectedSciName = name
         val row = getScientificRow(wdb, sciId)
@@ -744,14 +832,15 @@ class MainActivity : Activity() {
         selectedSciInd = row.indications
         selectedSciMech = row.mechanism
         selectedSciContra = row.contraindications
+        selectedSciInter = row.interactions
         selectedSciImg = row.imagePath
 
         currentLevel = 4
         refreshView()
-        toast("تم الفرز تحت: ${parsed.categoryName} / ${parsed.generationName}")
+        toast("تم الفرز تحت: $catName ← $genName")
     }
 
-    // ==================== صفحات الفرز (العائلات ← الأجيال ← الأصناف ← البدائل) ====================
+    // ==================== صفحات الشجرة ====================
     private fun loadCategories() {
         val c = db.readableDatabase.rawQuery(
             """SELECT c.id, c.name, COUNT(s.id) as cnt
@@ -760,21 +849,13 @@ class MainActivity : Activity() {
         )
         if (c.count == 0) addEmptyHint("لا توجد عائلات بعد. ارجع للصفحة الأولى وأضف صنفاً.")
         while (c.moveToNext()) {
-            val id = c.getLong(0)
-            val name = c.getString(1)
-            val cnt = c.getInt(2)
+            val id = c.getLong(0); val name = c.getString(1); val cnt = c.getInt(2)
             val card = makeCard(name, "عدد الأصناف: $cnt", null) {
-                selectedCatId = id
-                selectedCatName = name
-                currentLevel = 2
-                refreshView()
+                selectedCatId = id; selectedCatName = name; currentLevel = 2; refreshView()
             }
-            if (editMode) {
-                addDeleteButton(card) {
-                    confirmDelete("حذف العائلة ($name)؟") {
-                        db.writableDatabase.delete("categories", "id=?", arrayOf(id.toString()))
-                        refreshView()
-                    }
+            if (editMode) addDeleteButton(card) {
+                confirmDelete("حذف العائلة ($name)؟") {
+                    db.writableDatabase.delete("categories", "id=?", arrayOf(id.toString())); refreshView()
                 }
             }
             mainContainer.addView(card)
@@ -788,58 +869,38 @@ class MainActivity : Activity() {
                FROM scientific_names WHERE category_id = ?
                GROUP BY gen ORDER BY gen""", arrayOf(catId.toString())
         )
-        if (c.count == 0) addEmptyHint("لا توجد أجيال مسجلة في هذه العائلة.")
+        if (c.count == 0) addEmptyHint("لا توجد أجيال في هذه العائلة.")
         while (c.moveToNext()) {
-            val gen = c.getString(0)
-            val cnt = c.getInt(1)
-            val card = makeCard(gen, "عدد الأصناف: $cnt", null) {
-                selectedGenName = gen
-                currentLevel = 3
-                refreshView()
-            }
-            mainContainer.addView(card)
+            val gen = c.getString(0); val cnt = c.getInt(1)
+            mainContainer.addView(makeCard(gen, "عدد الأصناف: $cnt", null) {
+                selectedGenName = gen; currentLevel = 3; refreshView()
+            })
         }
         c.close()
     }
 
     private fun loadScientificByGeneration(catId: Long, genName: String) {
         val c = db.readableDatabase.rawQuery(
-            """SELECT id, name, generation, classification, brands_summary, indications, mechanism, contraindications, image_path
+            """SELECT id, name, generation, classification, brands_summary, indications, mechanism, contraindications, interactions, image_path
                FROM scientific_names
                WHERE category_id = ? AND COALESCE(NULLIF(generation, ''), 'عام / غير محدد') = ?
                ORDER BY name""", arrayOf(catId.toString(), genName)
         )
         while (c.moveToNext()) {
-            val id = c.getLong(0)
-            val name = c.getString(1)
-            val gen = c.getString(2) ?: ""
-            val cls = c.getString(3) ?: ""
-            val brandsSum = c.getString(4) ?: ""
-            val ind = c.getString(5) ?: ""
-            val mech = c.getString(6) ?: ""
-            val contra = c.getString(7) ?: ""
-            val img = c.getString(8)
-
+            val id = c.getLong(0); val name = c.getString(1); val gen = c.getString(2) ?: ""
+            val cls = c.getString(3) ?: ""; val brandsSum = c.getString(4) ?: ""
+            val ind = c.getString(5) ?: ""; val mech = c.getString(6) ?: ""
+            val contra = c.getString(7) ?: ""; val inter = c.getString(8) ?: ""; val img = c.getString(9)
             val sub = if (brandsSum.isNotBlank()) "تجاري: $brandsSum" else cls
             val card = makeCard(name, sub, img) {
-                selectedSciId = id
-                selectedSciName = name
-                selectedSciGen = gen
-                selectedSciClass = cls
-                selectedSciBrandsSum = brandsSum
-                selectedSciInd = ind
-                selectedSciMech = mech
-                selectedSciContra = contra
-                selectedSciImg = img
-                currentLevel = 4
-                refreshView()
+                selectedSciId = id; selectedSciName = name; selectedSciGen = gen; selectedSciClass = cls
+                selectedSciBrandsSum = brandsSum; selectedSciInd = ind; selectedSciMech = mech
+                selectedSciContra = contra; selectedSciInter = inter; selectedSciImg = img
+                currentLevel = 4; refreshView()
             }
-            if (editMode) {
-                addDeleteButton(card) {
-                    confirmDelete("حذف الصنف ($name)؟") {
-                        db.writableDatabase.delete("scientific_names", "id=?", arrayOf(id.toString()))
-                        refreshView()
-                    }
+            if (editMode) addDeleteButton(card) {
+                confirmDelete("حذف الصنف ($name)؟") {
+                    db.writableDatabase.delete("scientific_names", "id=?", arrayOf(id.toString())); refreshView()
                 }
             }
             mainContainer.addView(card)
@@ -857,14 +918,11 @@ class MainActivity : Activity() {
             ).apply { bottomMargin = 16 }
         }
         val topRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, 10)
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, 10)
         }
         val imgView = ImageView(this).apply {
             layoutParams = LinearLayout.LayoutParams(180, 180).apply { marginEnd = 16 }
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            background = roundBg(imgBgColor, 14f)
+            scaleType = ImageView.ScaleType.CENTER_CROP; background = roundBg(imgBgColor, 14f)
             val p = selectedSciImg
             if (p != null && File(p).exists()) setImageBitmap(BitmapFactory.decodeFile(p))
             setOnClickListener {
@@ -872,51 +930,29 @@ class MainActivity : Activity() {
             }
         }
         val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         col.addView(TextView(this).apply {
-            text = "🏷️ العائلة: $selectedCatName • الجيل: $selectedSciGen"
-            textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(textPrimary)
+            text = "🌳 $selectedCatName ← $selectedSciGen"
+            textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setTextColor(textPrimary)
         })
         col.addView(TextView(this).apply {
             text = "💊 الأسماء التجارية: ${selectedSciBrandsSum.ifBlank { "غير مسجلة" }}"
-            textSize = 13f
-            setTextColor(accentColor)
+            textSize = 13f; setTextColor(accentColor)
         })
-        topRow.addView(imgView)
-        topRow.addView(col)
-        banner.addView(topRow)
+        topRow.addView(imgView); topRow.addView(col); banner.addView(topRow)
 
-        banner.addView(TextView(this).apply {
-            text = "📋 دواعي الاستخدام: ${selectedSciInd.ifBlank { "غير محددة" }}"
-            textSize = 13f
-            setTextColor(textPrimary)
-        })
-        banner.addView(TextView(this).apply {
-            text = "⚙️ آلية العمل: ${selectedSciMech.ifBlank { "غير محددة" }}"
-            textSize = 13f
-            setTextColor(accentColor)
-        })
-        banner.addView(TextView(this).apply {
-            text = "⛔ موانع الاستخدام: ${selectedSciContra.ifBlank { "غير محددة" }}"
-            textSize = 13f
-            setTextColor(dangerColor)
-        })
+        banner.addView(TextView(this).apply { text = "⚙️ آلية العمل: ${selectedSciMech.ifBlank { "غير محددة" }}"; textSize = 13f; setTextColor(accentColor) })
+        banner.addView(TextView(this).apply { text = "📋 دواعي الاستخدام: ${selectedSciInd.ifBlank { "غير محددة" }}"; textSize = 13f; setTextColor(textPrimary) })
+        banner.addView(TextView(this).apply { text = "⛔ موانع الاستخدام: ${selectedSciContra.ifBlank { "غير محددة" }}"; textSize = 13f; setTextColor(dangerColor) })
+        banner.addView(TextView(this).apply { text = "⚠️ التداخلات الدوائية: ${selectedSciInter.ifBlank { "غير محددة" }}"; textSize = 13f; setTextColor(textSecondary) })
 
-        val addBrandBtn = Button(this).apply {
-            text = "+ إضافة بديل تجاري بصورة"
-            textSize = 12f
-            setTextColor(Color.WHITE)
+        banner.addView(Button(this).apply {
+            text = "+ إضافة بديل تجاري بصورة"; textSize = 12f; setTextColor(Color.WHITE)
             background = roundBg(accentColor, 14f)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = 10 }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 10 }
             setOnClickListener { showAddBrandDialog() }
-        }
-        banner.addView(addBrandBtn)
+        })
         mainContainer.addView(banner)
     }
 
@@ -926,21 +962,14 @@ class MainActivity : Activity() {
             arrayOf(sciId.toString())
         )
         while (c.moveToNext()) {
-            val id = c.getLong(0)
-            val name = c.getString(1)
-            val strength = c.getString(2) ?: ""
-            val form = c.getString(3) ?: ""
-            val notes = c.getString(4) ?: ""
-            val img = c.getString(5)
+            val id = c.getLong(0); val name = c.getString(1); val strength = c.getString(2) ?: ""
+            val form = c.getString(3) ?: ""; val notes = c.getString(4) ?: ""; val img = c.getString(5)
             val card = makeCard(name, "$strength $form • $notes".trim(), img) {
                 if (img != null && File(img).exists()) showImageEditorDialog(name, img) { refreshView() }
             }
-            if (editMode) {
-                addDeleteButton(card) {
-                    confirmDelete("حذف البديل ($name)؟") {
-                        db.writableDatabase.delete("brands", "id=?", arrayOf(id.toString()))
-                        refreshView()
-                    }
+            if (editMode) addDeleteButton(card) {
+                confirmDelete("حذف البديل ($name)؟") {
+                    db.writableDatabase.delete("brands", "id=?", arrayOf(id.toString())); refreshView()
                 }
             }
             mainContainer.addView(card)
@@ -949,74 +978,43 @@ class MainActivity : Activity() {
     }
 
     private fun showSearchResults(query: String) {
-        entryPanel.visibility = View.GONE
-        backBtn.visibility = View.VISIBLE
-        headerTitle.text = "نتائج البحث"
+        entryPanel.visibility = View.GONE; backBtn.visibility = View.VISIBLE; headerTitle.text = "نتائج البحث"
         mainContainer.removeAllViews()
-
         val like = "%$query%"
         val c = db.readableDatabase.rawQuery("""
-            SELECT s.id, s.name, s.generation, s.classification, s.brands_summary, s.indications, s.mechanism, s.contraindications, s.image_path, c.id, c.name
-            FROM scientific_names s
-            JOIN categories c ON s.category_id = c.id
-            WHERE s.name LIKE ? OR s.brands_summary LIKE ? OR s.generation LIKE ? OR s.classification LIKE ? OR s.indications LIKE ? OR c.name LIKE ?
+            SELECT s.id, s.name, s.generation, s.classification, s.brands_summary, s.indications, s.mechanism, s.contraindications, s.interactions, s.image_path, c.id, c.name
+            FROM scientific_names s JOIN categories c ON s.category_id = c.id
+            WHERE s.name LIKE ? OR s.brands_summary LIKE ? OR s.generation LIKE ? OR s.classification LIKE ? OR s.indications LIKE ? OR s.interactions LIKE ? OR c.name LIKE ?
             ORDER BY c.name, s.generation, s.name
-        """, arrayOf(like, like, like, like, like, like))
-
+        """, arrayOf(like, like, like, like, like, like, like))
         if (c.count == 0) addEmptyHint("لا توجد نتائج لـ \"$query\"")
         while (c.moveToNext()) {
-            val id = c.getLong(0)
-            val name = c.getString(1)
-            val gen = c.getString(2) ?: ""
-            val cls = c.getString(3) ?: ""
-            val brandsSum = c.getString(4) ?: ""
-            val ind = c.getString(5) ?: ""
-            val mech = c.getString(6) ?: ""
-            val contra = c.getString(7) ?: ""
-            val img = c.getString(8)
-            val catId = c.getLong(9)
-            val catName = c.getString(10)
-
-            val card = makeCard(name, "$catName ← $gen" + if (brandsSum.isNotBlank()) " • $brandsSum" else "", img) {
-                selectedCatId = catId
-                selectedCatName = catName
-                selectedGenName = gen
-                selectedSciId = id
-                selectedSciName = name
-                selectedSciGen = gen
-                selectedSciClass = cls
-                selectedSciBrandsSum = brandsSum
-                selectedSciInd = ind
-                selectedSciMech = mech
-                selectedSciContra = contra
-                selectedSciImg = img
-                searchBar.setText("")
-                currentLevel = 4
-                refreshView()
-            }
-            mainContainer.addView(card)
+            val id = c.getLong(0); val name = c.getString(1); val gen = c.getString(2) ?: ""
+            val cls = c.getString(3) ?: ""; val brandsSum = c.getString(4) ?: ""; val ind = c.getString(5) ?: ""
+            val mech = c.getString(6) ?: ""; val contra = c.getString(7) ?: ""; val inter = c.getString(8) ?: ""
+            val img = c.getString(9); val catId = c.getLong(10); val catName = c.getString(11)
+            mainContainer.addView(makeCard(name, "$catName ← $gen" + if (brandsSum.isNotBlank()) " • $brandsSum" else "", img) {
+                selectedCatId = catId; selectedCatName = catName; selectedGenName = gen; selectedSciId = id
+                selectedSciName = name; selectedSciGen = gen; selectedSciClass = cls; selectedSciBrandsSum = brandsSum
+                selectedSciInd = ind; selectedSciMech = mech; selectedSciContra = contra; selectedSciInter = inter; selectedSciImg = img
+                searchBar.setText(""); currentLevel = 4; refreshView()
+            })
         }
         c.close()
     }
 
     // ==================== البدائل والصور والنسخ الاحتياطي ====================
     private fun showAddBrandDialog() {
-        imageTargetIsScientific = false
-        tempBrandImgPath = null
+        imageTargetIsScientific = false; tempBrandImgPath = null
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(28, 18, 28, 12) }
         val nameEt = EditText(this).apply { hint = "الاسم التجاري" }
         val strEt = EditText(this).apply { hint = "التركيز (مثال: 500mg)" }
         val formEt = EditText(this).apply { hint = "الشكل الدوائي" }
-        val imgView = ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(220, 180).apply { gravity = Gravity.CENTER }
-            setBackgroundColor(imgBgColor)
-        }
+        val imgView = ImageView(this).apply { layoutParams = LinearLayout.LayoutParams(220, 180).apply { gravity = Gravity.CENTER }; setBackgroundColor(imgBgColor) }
         tempBrandImgView = imgView
         val pickBtn = Button(this).apply {
             text = "🖼️ اختيار صورة"
-            setOnClickListener {
-                startActivityForResult(Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI), REQ_PICK_IMAGE)
-            }
+            setOnClickListener { startActivityForResult(Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI), REQ_PICK_IMAGE) }
         }
         box.addView(nameEt); box.addView(strEt); box.addView(formEt); box.addView(pickBtn); box.addView(imgView)
         AlertDialog.Builder(this).setTitle("إضافة بديل تجاري").setView(box)
@@ -1024,10 +1022,8 @@ class MainActivity : Activity() {
                 val bName = nameEt.text.toString().trim()
                 if (bName.isEmpty()) return@setPositiveButton
                 db.writableDatabase.insert("brands", null, ContentValues().apply {
-                    put("sci_id", selectedSciId)
-                    put("name", bName)
-                    put("strength", strEt.text.toString().trim())
-                    put("form", formEt.text.toString().trim())
+                    put("sci_id", selectedSciId); put("name", bName)
+                    put("strength", strEt.text.toString().trim()); put("form", formEt.text.toString().trim())
                     put("image_path", tempBrandImgPath)
                 })
                 refreshView()
@@ -1046,24 +1042,20 @@ class MainActivity : Activity() {
             setOnClickListener {
                 val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", File(path))
                 startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                    type = "image/jpeg"
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    type = "image/jpeg"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }, "مشاركة"))
             }
         })
         box.addView(iv); box.addView(row)
         AlertDialog.Builder(this).setTitle(title).setView(box)
             .setPositiveButton("حفظ") { _, _ ->
-                FileOutputStream(File(path)).use { bmp.compress(Bitmap.CompressFormat.JPEG, 80, it) }
-                onSaved()
+                FileOutputStream(File(path)).use { bmp.compress(Bitmap.CompressFormat.JPEG, 80, it) }; onSaved()
             }.setNegativeButton("إغلاق", null).show()
     }
 
     private fun transform(src: Bitmap, deg: Float, flipX: Boolean = false): Bitmap =
         Bitmap.createBitmap(src, 0, 0, src.width, src.height, Matrix().apply {
-            if (deg != 0f) postRotate(deg)
-            if (flipX) postScale(-1f, 1f)
+            if (deg != 0f) postRotate(deg); if (flipX) postScale(-1f, 1f)
         }, true)
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -1079,21 +1071,15 @@ class MainActivity : Activity() {
                 bmp?.let {
                     val file = File(filesDir, "med_${System.currentTimeMillis()}.jpg")
                     FileOutputStream(file).use { out -> it.compress(Bitmap.CompressFormat.JPEG, 80, out) }
-                    if (imageTargetIsScientific) {
-                        currentEntryImgPath = file.absolutePath
-                        sciPreview.setImageBitmap(it)
-                    } else {
-                        tempBrandImgPath = file.absolutePath
-                        tempBrandImgView?.setImageBitmap(it)
-                    }
+                    if (imageTargetIsScientific) { currentEntryImgPath = file.absolutePath; sciPreview.setImageBitmap(it) }
+                    else { tempBrandImgPath = file.absolutePath; tempBrandImgView?.setImageBitmap(it) }
                 }
             }
         }
     }
 
     private fun showDataMenuDialog() {
-        AlertDialog.Builder(this)
-            .setTitle("النسخ الاحتياطي والاستيراد")
+        AlertDialog.Builder(this).setTitle("النسخ الاحتياطي والاستيراد")
             .setItems(arrayOf("تصدير JSON إلى Downloads", "استيراد JSON")) { _, which ->
                 if (which == 0) exportBackupToDownloads()
                 else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -1104,37 +1090,29 @@ class MainActivity : Activity() {
 
     private fun exportBackupToDownloads() {
         try {
-            val root = JSONObject()
-            val cats = JSONArray()
+            val root = JSONObject(); val cats = JSONArray()
             val c1 = db.readableDatabase.rawQuery("SELECT id, name FROM categories", null)
             while (c1.moveToNext()) {
-                val catObj = JSONObject().put("name", c1.getString(1))
-                val scis = JSONArray()
+                val catObj = JSONObject().put("name", c1.getString(1)); val scis = JSONArray()
                 val c2 = db.readableDatabase.rawQuery(
-                    "SELECT name, generation, classification, brands_summary, indications, mechanism, contraindications FROM scientific_names WHERE category_id=?",
+                    "SELECT name, generation, classification, brands_summary, indications, mechanism, contraindications, interactions FROM scientific_names WHERE category_id=?",
                     arrayOf(c1.getLong(0).toString())
                 )
                 while (c2.moveToNext()) {
                     scis.put(JSONObject()
-                        .put("name", c2.getString(0))
-                        .put("generation", c2.getString(1) ?: "")
-                        .put("classification", c2.getString(2) ?: "")
-                        .put("brands_summary", c2.getString(3) ?: "")
-                        .put("indications", c2.getString(4) ?: "")
-                        .put("mechanism", c2.getString(5) ?: "")
-                        .put("contraindications", c2.getString(6) ?: ""))
+                        .put("name", c2.getString(0)).put("generation", c2.getString(1) ?: "")
+                        .put("classification", c2.getString(2) ?: "").put("brands_summary", c2.getString(3) ?: "")
+                        .put("indications", c2.getString(4) ?: "").put("mechanism", c2.getString(5) ?: "")
+                        .put("contraindications", c2.getString(6) ?: "").put("interactions", c2.getString(7) ?: ""))
                 }
-                c2.close()
-                cats.put(catObj.put("scientific_names", scis))
+                c2.close(); cats.put(catObj.put("scientific_names", scis))
             }
             c1.close()
             val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
             val file = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "med_backup_$stamp.json")
             file.writeText(root.put("categories", cats).toString(2))
             toast("تم الحفظ: ${file.name}")
-        } catch (e: Exception) {
-            toast("فشل التصدير: ${e.message}")
-        }
+        } catch (e: Exception) { toast("فشل التصدير: ${e.message}") }
     }
 
     private fun importCatalogFromUri(uri: Uri) {
@@ -1145,38 +1123,30 @@ class MainActivity : Activity() {
             wdb.beginTransaction()
             try {
                 for (i in 0 until cats.length()) {
-                    val catObj = cats.getJSONObject(i)
-                    val catName = catObj.optString("name", "").trim()
+                    val catObj = cats.getJSONObject(i); val catName = catObj.optString("name", "").trim()
                     if (catName.isEmpty()) continue
                     var catId = findIdByName(wdb, "categories", catName)
                     if (catId == -1L) catId = wdb.insert("categories", null, ContentValues().apply { put("name", catName) })
                     val scis = catObj.optJSONArray("scientific_names") ?: continue
                     for (j in 0 until scis.length()) {
-                        val s = scis.getJSONObject(j)
-                        val sName = s.optString("name", "").trim()
+                        val s = scis.getJSONObject(j); val sName = s.optString("name", "").trim()
                         if (sName.isEmpty() || findIdByName(wdb, "scientific_names", sName) != -1L) continue
                         wdb.insert("scientific_names", null, ContentValues().apply {
-                            put("category_id", catId)
-                            put("name", sName)
+                            put("category_id", catId); put("name", sName)
                             put("generation", s.optString("generation", "عام / غير محدد"))
                             put("classification", s.optString("classification", ""))
                             put("brands_summary", s.optString("brands_summary", ""))
                             put("indications", s.optString("indications", ""))
                             put("mechanism", s.optString("mechanism", ""))
                             put("contraindications", s.optString("contraindications", ""))
+                            put("interactions", s.optString("interactions", ""))
                         })
                     }
                 }
                 wdb.setTransactionSuccessful()
-            } finally {
-                wdb.endTransaction()
-            }
-            toast("تم الاستيراد بنجاح")
-            currentLevel = 1
-            refreshView()
-        } catch (_: Exception) {
-            toast("فشل الاستيراد")
-        }
+            } finally { wdb.endTransaction() }
+            toast("تم الاستيراد بنجاح"); currentLevel = 1; refreshView()
+        } catch (_: Exception) { toast("فشل الاستيراد") }
     }
 
     private fun findIdByName(db: SQLiteDatabase, table: String, name: String): Long =
@@ -1185,13 +1155,14 @@ class MainActivity : Activity() {
 
     private fun getScientificRow(db: SQLiteDatabase, id: Long): SciInfoRow =
         db.rawQuery(
-            "SELECT generation, classification, brands_summary, indications, mechanism, contraindications, image_path FROM scientific_names WHERE id=? LIMIT 1",
+            "SELECT generation, classification, brands_summary, indications, mechanism, contraindications, interactions, image_path FROM scientific_names WHERE id=? LIMIT 1",
             arrayOf(id.toString())
         ).use {
             if (it.moveToFirst()) SciInfoRow(
                 it.getString(0) ?: "", it.getString(1) ?: "", it.getString(2) ?: "",
-                it.getString(3) ?: "", it.getString(4) ?: "", it.getString(5) ?: "", it.getString(6)
-            ) else SciInfoRow("", "", "", "", "", "", null)
+                it.getString(3) ?: "", it.getString(4) ?: "", it.getString(5) ?: "",
+                it.getString(6) ?: "", it.getString(7)
+            ) else SciInfoRow("", "", "", "", "", "", "", null)
         }
 
     private fun makeCard(title: String, subtitle: String, imgPath: String?, onClick: () -> Unit): LinearLayout {

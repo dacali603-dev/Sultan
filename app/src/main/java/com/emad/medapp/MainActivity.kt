@@ -35,7 +35,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 // ==================== 1. قاعدة البيانات المحلية (SQLite) ====================
-class MedDbHelper(context: Context) : SQLiteOpenHelper(context, "med_catalog.db", null, 2) {
+class MedDbHelper(context: Context) : SQLiteOpenHelper(context, "med_catalog.db", null, 4) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""
             CREATE TABLE categories (
@@ -48,9 +48,12 @@ class MedDbHelper(context: Context) : SQLiteOpenHelper(context, "med_catalog.db"
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 category_id INTEGER NOT NULL,
                 name TEXT UNIQUE NOT NULL,
+                classification TEXT DEFAULT '',
+                brands_summary TEXT DEFAULT '',
                 indications TEXT DEFAULT '',
                 mechanism TEXT DEFAULT '',
                 contraindications TEXT DEFAULT '',
+                image_path TEXT,
                 FOREIGN KEY(category_id) REFERENCES categories(id) ON DELETE CASCADE
             )
         """)
@@ -74,6 +77,13 @@ class MedDbHelper(context: Context) : SQLiteOpenHelper(context, "med_catalog.db"
             db.execSQL("ALTER TABLE scientific_names ADD COLUMN mechanism TEXT DEFAULT ''")
             db.execSQL("ALTER TABLE scientific_names ADD COLUMN contraindications TEXT DEFAULT ''")
         }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE scientific_names ADD COLUMN classification TEXT DEFAULT ''")
+        }
+        if (oldVersion < 4) {
+            db.execSQL("ALTER TABLE scientific_names ADD COLUMN brands_summary TEXT DEFAULT ''")
+            db.execSQL("ALTER TABLE scientific_names ADD COLUMN image_path TEXT")
+        }
     }
 
     override fun onConfigure(db: SQLiteDatabase) {
@@ -83,9 +93,12 @@ class MedDbHelper(context: Context) : SQLiteOpenHelper(context, "med_catalog.db"
 }
 
 private data class SciInfoRow(
+    val classification: String,
+    val brandsSummary: String,
     val indications: String,
     val mechanism: String,
-    val contraindications: String
+    val contraindications: String,
+    val imagePath: String?
 )
 
 // ==================== 2. الواجهة والمنطق الكامل ====================
@@ -107,15 +120,22 @@ class MainActivity : Activity() {
     private var selectedCatName = ""
     private var selectedSciId = -1L
     private var selectedSciName = ""
+    private var selectedSciClassification = ""
+    private var selectedSciBrandsSummary = ""
     private var selectedSciIndications = ""
     private var selectedSciMechanism = ""
     private var selectedSciContraindications = ""
+    private var selectedSciImagePath: String? = null
     private var editMode = false
     private var isDarkMode = true
 
     // للتعامل مع الصور والملفات
     private var tempImagePath: String? = null
     private var tempImageView: ImageView? = null
+    private var imageTargetIsScientific = false
+    private var activeSciDialogPreview: ImageView? = null
+    private var activeSciDialogImagePath: String? = null
+
     private val REQ_PICK_IMAGE = 101
     private val REQ_CAMERA = 102
     private val REQ_IMPORT_JSON = 103
@@ -129,7 +149,6 @@ class MainActivity : Activity() {
     private val accentColor = Color.parseColor("#2A9D8F")
     private val dangerColor = Color.parseColor("#E76F51")
 
-    // خريطة مساعدة لتحويل أشهر الأسماء العلمية العربية إلى الإنجليزية قبل الاستعلام
     private val arabicToGenericMap = mapOf(
         "اموكساسلين" to "Amoxicillin",
         "أموكساسلين" to "Amoxicillin",
@@ -147,8 +166,33 @@ class MainActivity : Activity() {
         "أوميبرازول" to "Omeprazole",
         "ديكلوفيناك" to "Diclofenac",
         "سيفكسيم" to "Cefixime",
+        "سيفالكسين" to "Cephalexin",
         "سيفتریاكسون" to "Ceftriaxone",
         "سيفترياكسون" to "Ceftriaxone"
+    )
+
+    private val localClassMap = mapOf(
+        "amoxicillin" to "مضاد حيوي — بيتا لاكتام / بنسلينات أمينية (الجيل المطوّر)",
+        "ampicillin" to "مضاد حيوي — بيتا لاكتام / بنسلينات أمينية",
+        "cephalexin" to "مضاد حيوي — سيفالوسبورينات (الجيل الأول)",
+        "cefadroxil" to "مضاد حيوي — سيفالوسبورينات (الجيل الأول)",
+        "cefuroxime" to "مضاد حيوي — سيفالوسبورينات (الجيل الثاني)",
+        "cefixime" to "مضاد حيوي — سيفالوسبورينات (الجيل الثالث)",
+        "ceftriaxone" to "مضاد حيوي — سيفالوسبورينات (الجيل الثالث)",
+        "cefotaxime" to "مضاد حيوي — سيفالوسبورينات (الجيل الثالث)",
+        "cefepime" to "مضاد حيوي — سيفالوسبورينات (الجيل الرابع)",
+        "ceftaroline" to "مضاد حيوي — سيفالوسبورينات (الجيل الخامس)",
+        "azithromycin" to "مضاد حيوي — ماكروليدات (الجيل الثاني / أزاليدات)",
+        "erythromycin" to "مضاد حيوي — ماكروليدات (الجيل الأول)",
+        "clarithromycin" to "مضاد حيوي — ماكروليدات (الجيل الثاني)",
+        "ciprofloxacin" to "مضاد حيوي — فلوروكينولونات (الجيل الثاني)",
+        "levofloxacin" to "مضاد حيوي — فلوروكينولونات (الجيل الثالث)",
+        "moxifloxacin" to "مضاد حيوي — فلوروكينولونات (الجيل الرابع)",
+        "metronidazole" to "مضاد حيوي ولاهوائيات — نيتروإيميدازول",
+        "acetaminophen" to "مسكن وخافض حرارة — مشتقات بارا-أمينوفينول",
+        "ibuprofen" to "مضاد التهاب غير ستيرويدي (NSAID) — حمض البروبيونيك",
+        "diclofenac" to "مضاد التهاب غير ستيرويدي (NSAID) — مشتقات حمض الخليك",
+        "omeprazole" to "مثبط مضخة البروتون (PPI) — علاج الحموضة والقرحة"
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -216,7 +260,7 @@ class MainActivity : Activity() {
         rootLayout.addView(topBar)
 
         searchBar = EditText(this).apply {
-            hint = "ابحث بالاسم التجاري أو العلمي أو دواعي الاستخدام..."
+            hint = "ابحث بالاسم التجاري أو العلمي أو التصنيف..."
             setPadding(28, 20, 28, 20)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -382,9 +426,59 @@ class MainActivity : Activity() {
             ).apply { bottomMargin = 16 }
         }
 
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, 10)
+        }
+
+        val sciImg = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(190, 190).apply { marginEnd = 16 }
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = roundBg(imgBgColor, 14f)
+            val p = selectedSciImagePath
+            if (p != null && File(p).exists()) setImageBitmap(BitmapFactory.decodeFile(p))
+            setOnClickListener {
+                val cur = selectedSciImagePath
+                if (cur != null && File(cur).exists()) {
+                    showImageEditorDialog(selectedSciName, selectedSciName, cur, persistChanges = true) {
+                        refreshCurrentView()
+                    }
+                } else {
+                    toast("اضغط (تعديل / صورة الصنف) لإضافة صورة")
+                }
+            }
+        }
+
+        val infoCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val cls = selectedSciClassification.ifBlank { "غير محدد" }
+        val brandsSum = selectedSciBrandsSummary.ifBlank { "غير مسجلة" }
         val ind = selectedSciIndications.ifBlank { "غير محددة" }
         val mech = selectedSciMechanism.ifBlank { "غير محددة" }
         val contra = selectedSciContraindications.ifBlank { "غير محددة" }
+
+        infoCol.addView(TextView(this).apply {
+            text = "🏷️ التصنيف: $cls"
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(textPrimary)
+            setPadding(0, 0, 0, 5)
+        })
+        infoCol.addView(TextView(this).apply {
+            text = "💊 الأسماء التجارية: $brandsSum"
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(accentColor)
+            setPadding(0, 0, 0, 5)
+        })
+
+        topRow.addView(sciImg)
+        topRow.addView(infoCol)
+        banner.addView(topRow)
 
         banner.addView(TextView(this).apply {
             text = "📋 دواعي الاستخدام: $ind"
@@ -406,7 +500,7 @@ class MainActivity : Activity() {
         })
 
         val editInfoBtn = Button(this).apply {
-            text = "✏️ تعديل دواعي الاستخدام / الآلية / الموانع"
+            text = "✏️ تعديل التصنيف / الأسماء التجارية / صورة الصنف"
             textSize = 12f
             setTextColor(textPrimary)
             background = roundBg(imgBgColor, 14f)
@@ -416,10 +510,80 @@ class MainActivity : Activity() {
         mainContainer.addView(banner)
     }
 
+    private fun buildScientificImagePickerSection(
+        initialPath: String?,
+        onPathChanged: (String?) -> Unit
+    ): LinearLayout {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 12, 0, 8)
+        }
+        val preview = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(280, 220).apply {
+                gravity = Gravity.CENTER
+                bottomMargin = 8
+            }
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(imgBgColor)
+            if (initialPath != null && File(initialPath).exists()) {
+                setImageBitmap(BitmapFactory.decodeFile(initialPath))
+            }
+        }
+        activeSciDialogPreview = preview
+        activeSciDialogImagePath = initialPath
+
+        val btns = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val camBtn = Button(this).apply {
+            text = "📷 تصوير الصنف"
+            setOnClickListener {
+                imageTargetIsScientific = true
+                startActivityForResult(Intent(MediaStore.ACTION_IMAGE_CAPTURE), REQ_CAMERA)
+            }
+        }
+        val galBtn = Button(this).apply {
+            text = "🖼️ صورة الصنف"
+            setOnClickListener {
+                imageTargetIsScientific = true
+                startActivityForResult(
+                    Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI),
+                    REQ_PICK_IMAGE
+                )
+            }
+        }
+        val clearBtn = Button(this).apply {
+            text = "✖"
+            setOnClickListener {
+                activeSciDialogImagePath = null
+                preview.setImageDrawable(null)
+                onPathChanged(null)
+            }
+        }
+        btns.addView(camBtn)
+        btns.addView(galBtn)
+        btns.addView(clearBtn)
+
+        box.addView(preview)
+        box.addView(btns)
+        return box
+    }
+
     private fun showEditScientificInfoDialog() {
+        var dialogImgPath = selectedSciImagePath
+
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 20, 32, 12)
+        }
+        val classInput = EditText(this).apply {
+            hint = "التصنيف (العائلة والجيل)"
+            setText(selectedSciClassification)
+        }
+        val brandsInput = EditText(this).apply {
+            hint = "الأسماء التجارية (مفصولة بفاصلة أو سطر)"
+            setText(selectedSciBrandsSummary)
         }
         val indInput = EditText(this).apply {
             hint = "دواعي الاستخدام"
@@ -434,34 +598,45 @@ class MainActivity : Activity() {
             setText(selectedSciContraindications)
         }
         val fetchBtn = Button(this).apply {
-            text = "🌐 جلب تلقائي بالعربية (openFDA)"
+            text = "🌐 جلب تلقائي + التصنيف والجيل"
             setOnClickListener {
-                fetchOpenFdaInfo(selectedSciName, indInput, mechInput, contraInput, this)
+                fetchOpenFdaInfo(selectedSciName, classInput, indInput, mechInput, contraInput, this)
             }
         }
+        val imgSection = buildScientificImagePickerSection(dialogImgPath) { dialogImgPath = it }
+
         box.addView(fetchBtn)
+        box.addView(classInput)
+        box.addView(brandsInput)
         box.addView(indInput)
         box.addView(mechInput)
         box.addView(contraInput)
+        box.addView(imgSection)
 
         AlertDialog.Builder(this)
             .setTitle("معلومات $selectedSciName")
             .setView(box)
             .setPositiveButton("حفظ") { _, _ ->
+                selectedSciClassification = classInput.text.toString().trim()
+                selectedSciBrandsSummary = brandsInput.text.toString().trim()
                 selectedSciIndications = indInput.text.toString().trim()
                 selectedSciMechanism = mechInput.text.toString().trim()
                 selectedSciContraindications = contraInput.text.toString().trim()
+                selectedSciImagePath = activeSciDialogImagePath ?: dialogImgPath
 
                 val cv = ContentValues().apply {
+                    put("classification", selectedSciClassification)
+                    put("brands_summary", selectedSciBrandsSummary)
                     put("indications", selectedSciIndications)
                     put("mechanism", selectedSciMechanism)
                     put("contraindications", selectedSciContraindications)
+                    put("image_path", selectedSciImagePath)
                 }
                 db.writableDatabase.update(
                     "scientific_names", cv, "id=?", arrayOf(selectedSciId.toString())
                 )
                 refreshCurrentView()
-                toast("تم حفظ المعلومات الطبية")
+                toast("تم حفظ المعلومات وصورة الصنف")
             }
             .setNegativeButton("إلغاء", null)
             .show()
@@ -478,7 +653,7 @@ class MainActivity : Activity() {
             val id = c.getLong(0)
             val name = c.getString(1)
             val count = c.getInt(2)
-            val card = makeCard(name, "عدد الأسماء العلمية: $count") {
+            val card = makeCard(name, "عدد الأصناف: $count", null) {
                 selectedCatId = id
                 selectedCatName = name
                 currentLevel = 1
@@ -499,37 +674,45 @@ class MainActivity : Activity() {
 
     private fun loadScientificNames(catId: Long) {
         val c = db.readableDatabase.rawQuery(
-            """SELECT s.id, s.name, s.indications, s.mechanism, s.contraindications, COUNT(b.id) as cnt
+            """SELECT s.id, s.name, s.classification, s.brands_summary, s.indications, s.mechanism, s.contraindications, s.image_path, COUNT(b.id) as cnt
                FROM scientific_names s LEFT JOIN brands b ON s.id = b.sci_id
                WHERE s.category_id = ?
                GROUP BY s.id ORDER BY s.name""", arrayOf(catId.toString())
         )
-        if (c.count == 0) addEmptyHint("لا توجد أسماء علمية هنا. اضغط (+ إضافة).")
+        if (c.count == 0) addEmptyHint("لا توجد أصناف هنا. اضغط (+ إضافة).")
         while (c.moveToNext()) {
             val id = c.getLong(0)
             val name = c.getString(1)
-            val ind = c.getString(2) ?: ""
-            val mech = c.getString(3) ?: ""
-            val contra = c.getString(4) ?: ""
-            val count = c.getInt(5)
+            val cls = c.getString(2) ?: ""
+            val brandsSum = c.getString(3) ?: ""
+            val ind = c.getString(4) ?: ""
+            val mech = c.getString(5) ?: ""
+            val contra = c.getString(6) ?: ""
+            val imgPath = c.getString(7)
+            val count = c.getInt(8)
 
             val sub = buildString {
                 append("البدائل: $count")
-                if (ind.isNotBlank()) append(" • دواعي الاستخدام: $ind")
+                if (brandsSum.isNotBlank()) append(" • تجاري: $brandsSum")
+                else if (cls.isNotBlank()) append(" • $cls")
             }
-            val card = makeCard(name, sub) {
+            val card = makeCard(name, sub, imgPath) {
                 selectedSciId = id
                 selectedSciName = name
+                selectedSciClassification = cls
+                selectedSciBrandsSummary = brandsSum
                 selectedSciIndications = ind
                 selectedSciMechanism = mech
                 selectedSciContraindications = contra
+                selectedSciImagePath = imgPath
                 currentLevel = 2
                 refreshCurrentView()
             }
             if (editMode) {
                 addDeleteButton(card) {
-                    confirmDelete("حذف الاسم العلمي ($name) وبدائله؟") {
+                    confirmDelete("حذف الصنف ($name) وبدائله؟") {
                         db.writableDatabase.delete("scientific_names", "id=?", arrayOf(id.toString()))
+                        if (imgPath != null) File(imgPath).delete()
                         refreshCurrentView()
                     }
                 }
@@ -544,7 +727,7 @@ class MainActivity : Activity() {
             "SELECT id, name, strength, form, notes, image_path FROM brands WHERE sci_id = ? ORDER BY name",
             arrayOf(sciId.toString())
         )
-        if (c.count == 0) addEmptyHint("لا توجد بدائل تجارية مسجلة لهذا الاسم العلمي.")
+        if (c.count == 0) addEmptyHint("لا توجد بدائل تفصيلية مسجلة بعد. يمكنك كتابة الأسماء التجارية في البانر أعلاه أو إضافة بديل بصورة.")
         while (c.moveToNext()) {
             val id = c.getLong(0)
             val name = c.getString(1)
@@ -556,7 +739,9 @@ class MainActivity : Activity() {
             val card = makeBrandCard(name, "$strength  $form".trim(), notes, imgPath,
                 onClick = {
                     if (imgPath != null && File(imgPath).exists()) {
-                        showImageEditorDialog(name, selectedSciName, imgPath, persistChanges = true)
+                        showImageEditorDialog(name, selectedSciName, imgPath, persistChanges = true) {
+                            refreshCurrentView()
+                        }
                     } else {
                         toast("لا توجد صورة لهذا الدواء")
                     }
@@ -567,6 +752,8 @@ class MainActivity : Activity() {
                         selectedSciName,
                         "$strength $form".trim(),
                         imgPath,
+                        selectedSciClassification,
+                        selectedSciBrandsSummary,
                         selectedSciIndications,
                         selectedSciMechanism,
                         selectedSciContraindications
@@ -592,13 +779,13 @@ class MainActivity : Activity() {
         val like = "%$query%"
         val c = db.readableDatabase.rawQuery("""
             SELECT b.name, b.strength, b.form, b.image_path,
-                   s.id, s.name, s.indications, s.mechanism, s.contraindications, cat.name
+                   s.id, s.name, s.classification, s.brands_summary, s.indications, s.mechanism, s.contraindications, s.image_path, cat.name
             FROM brands b
             JOIN scientific_names s ON b.sci_id = s.id
             JOIN categories cat ON s.category_id = cat.id
-            WHERE b.name LIKE ? OR s.name LIKE ? OR s.indications LIKE ?
+            WHERE b.name LIKE ? OR s.name LIKE ? OR s.brands_summary LIKE ? OR s.classification LIKE ? OR s.indications LIKE ?
             ORDER BY s.name, b.name
-        """, arrayOf(like, like, like))
+        """, arrayOf(like, like, like, like, like))
 
         if (c.count == 0) {
             addEmptyHint("لا توجد نتائج مطابقة لـ \"$query\"")
@@ -610,25 +797,35 @@ class MainActivity : Activity() {
                 val imgPath = c.getString(3)
                 val sciId = c.getLong(4)
                 val sciName = c.getString(5)
-                val ind = c.getString(6) ?: ""
-                val mech = c.getString(7) ?: ""
-                val contra = c.getString(8) ?: ""
-                val catName = c.getString(9)
+                val cls = c.getString(6) ?: ""
+                val brandsSum = c.getString(7) ?: ""
+                val ind = c.getString(8) ?: ""
+                val mech = c.getString(9) ?: ""
+                val contra = c.getString(10) ?: ""
+                val sciImg = c.getString(11)
+                val catName = c.getString(12)
 
-                val sub = "$strength $form • العلمي: $sciName ($catName)".trim()
+                val sub = buildString {
+                    if ("$strength $form".isNotBlank()) append("$strength $form • ")
+                    append("العلمي: $sciName ($catName)")
+                    if (cls.isNotBlank()) append(" • $cls")
+                }
                 val card = makeBrandCard(bName, sub, "اضغط لعرض كل البدائل", imgPath,
                     onClick = {
                         selectedSciId = sciId
                         selectedSciName = sciName
+                        selectedSciClassification = cls
+                        selectedSciBrandsSummary = brandsSum
                         selectedSciIndications = ind
                         selectedSciMechanism = mech
                         selectedSciContraindications = contra
+                        selectedSciImagePath = sciImg
                         currentLevel = 2
                         searchBar.setText("")
                         refreshCurrentView()
                     },
                     onShare = {
-                        shareBrandImage(bName, sciName, "$strength $form".trim(), imgPath, ind, mech, contra)
+                        shareBrandImage(bName, sciName, "$strength $form".trim(), imgPath, cls, brandsSum, ind, mech, contra)
                     }
                 )
                 mainContainer.addView(card)
@@ -651,35 +848,42 @@ class MainActivity : Activity() {
     }
 
     private fun showAddScientificDialog() {
+        var dialogImgPath: String? = null
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 20, 32, 12)
         }
         val nameInput = EditText(this).apply { hint = "الاسم العلمي (إجباري - مثال: Amoxicillin)" }
+        val classInput = EditText(this).apply { hint = "التصنيف (العائلة والجيل)" }
+        val brandsInput = EditText(this).apply { hint = "الأسماء التجارية (مثال: أوجمنتين، كلافوكس)" }
         val indInput = EditText(this).apply { hint = "دواعي الاستخدام" }
         val mechInput = EditText(this).apply { hint = "آلية العمل" }
         val contraInput = EditText(this).apply { hint = "موانع الاستخدام" }
 
         val fetchBtn = Button(this).apply {
-            text = "🌐 جلب تلقائي بالعربية (openFDA)"
+            text = "🌐 جلب تلقائي + التصنيف والجيل"
             setOnClickListener {
                 val sciName = nameInput.text.toString().trim()
                 if (sciName.isEmpty()) {
                     toast("اكتب الاسم العلمي أولاً")
                     return@setOnClickListener
                 }
-                fetchOpenFdaInfo(sciName, indInput, mechInput, contraInput, this)
+                fetchOpenFdaInfo(sciName, classInput, indInput, mechInput, contraInput, this)
             }
         }
+        val imgSection = buildScientificImagePickerSection(null) { dialogImgPath = it }
 
         box.addView(nameInput)
         box.addView(fetchBtn)
+        box.addView(classInput)
+        box.addView(brandsInput)
         box.addView(indInput)
         box.addView(mechInput)
         box.addView(contraInput)
+        box.addView(imgSection)
 
         AlertDialog.Builder(this)
-            .setTitle("إضافة اسم علمي")
+            .setTitle("إضافة صنف (اسم علمي)")
             .setView(box)
             .setPositiveButton("حفظ") { _, _ ->
                 val name = nameInput.text.toString().trim()
@@ -687,12 +891,16 @@ class MainActivity : Activity() {
                     toast("الرجاء كتابة الاسم العلمي")
                     return@setPositiveButton
                 }
+                val finalImg = activeSciDialogImagePath ?: dialogImgPath
                 val cv = ContentValues().apply {
                     put("category_id", selectedCatId)
                     put("name", name)
+                    put("classification", classInput.text.toString().trim())
+                    put("brands_summary", brandsInput.text.toString().trim())
                     put("indications", indInput.text.toString().trim())
                     put("mechanism", mechInput.text.toString().trim())
                     put("contraindications", contraInput.text.toString().trim())
+                    put("image_path", finalImg)
                 }
                 val res = db.writableDatabase.insert("scientific_names", null, cv)
                 if (res == -1L) toast("هذا الاسم العلمي موجود مسبقاً (يمنع التكرار)!")
@@ -709,9 +917,26 @@ class MainActivity : Activity() {
         return arabicToGenericMap[normalized] ?: cleaned
     }
 
-    // ---- جلب تلقائي من openFDA + ترجمة عربية قدر الإمكان ----
+    private fun inferClassification(queryName: String, item: JSONObject): String {
+        val lower = queryName.lowercase(Locale.US)
+        localClassMap.entries.firstOrNull { (k, _) -> lower.contains(k) }?.let { return it.value }
+
+        val openFda = item.optJSONObject("openfda")
+        val classes = mutableListOf<String>()
+        for (key in listOf("pharm_class_epc", "pharm_class_pe", "pharm_class_cs")) {
+            val arr = openFda?.optJSONArray(key) ?: continue
+            for (i in 0 until arr.length()) {
+                val v = arr.optString(i, "").replace(Regex("\\s*\\[[^]]*\\]"), "").trim()
+                if (v.isNotBlank() && v !in classes) classes.add(v)
+            }
+        }
+        val joined = classes.take(2).joinToString(" / ")
+        return if (joined.isNotBlank()) translateEnToAr(joined) ?: joined else ""
+    }
+
     private fun fetchOpenFdaInfo(
         sciName: String,
+        classInput: EditText,
         indInput: EditText,
         mechInput: EditText,
         contraInput: EditText,
@@ -720,9 +945,10 @@ class MainActivity : Activity() {
         val queryName = resolveGenericQuery(sciName)
         button.isEnabled = false
         val prevText = button.text
-        button.text = "⏳ جارٍ الجلب والترجمة..."
+        button.text = "⏳ جارٍ الجلب..."
 
         Thread {
+            var resultClass = ""
             var resultInd = ""
             var resultMech = ""
             var resultContra = ""
@@ -744,6 +970,8 @@ class MainActivity : Activity() {
                     val results = JSONObject(body).optJSONArray("results")
                     if (results != null && results.length() > 0) {
                         val item = results.getJSONObject(0)
+                        resultClass = inferClassification(queryName, item)
+
                         val rawInd = extractFdaField(item, "indications_and_usage")
                         val rawMech = extractFdaField(item, "mechanism_of_action")
                         val rawContra = extractFdaField(item, "contraindications")
@@ -781,12 +1009,13 @@ class MainActivity : Activity() {
                 if (errorMsg != null) {
                     toast(errorMsg)
                 } else {
+                    if (resultClass.isNotBlank()) classInput.setText(resultClass)
                     if (resultInd.isNotBlank()) indInput.setText(resultInd)
                     if (resultMech.isNotBlank()) mechInput.setText(resultMech)
                     if (resultContra.isNotBlank()) contraInput.setText(resultContra)
 
                     if (translatedCount > 0) {
-                        toast("تم الجلب والترجمة للعربية — راجع قبل الحفظ")
+                        toast("تم الجلب والتصنيف — راجع قبل الحفظ")
                     } else {
                         toast("تم الجلب (تعذرت الترجمة على الشبكة الحالية)")
                     }
@@ -859,6 +1088,7 @@ class MainActivity : Activity() {
     }
 
     private fun showAddBrandDialog() {
+        imageTargetIsScientific = false
         tempImagePath = null
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -887,12 +1117,14 @@ class MainActivity : Activity() {
         val camBtn = Button(this).apply {
             text = "📷 تصوير"
             setOnClickListener {
+                imageTargetIsScientific = false
                 startActivityForResult(Intent(MediaStore.ACTION_IMAGE_CAPTURE), REQ_CAMERA)
             }
         }
         val galBtn = Button(this).apply {
             text = "🖼️ من المعرض"
             setOnClickListener {
+                imageTargetIsScientific = false
                 startActivityForResult(
                     Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI),
                     REQ_PICK_IMAGE
@@ -974,7 +1206,8 @@ class MainActivity : Activity() {
         brandName: String,
         sciName: String,
         imagePath: String,
-        persistChanges: Boolean
+        persistChanges: Boolean,
+        onSaved: (() -> Unit)? = null
     ) {
         var currentBitmap = BitmapFactory.decodeFile(imagePath) ?: return
         val container = LinearLayout(this).apply {
@@ -1042,7 +1275,7 @@ class MainActivity : Activity() {
             .setPositiveButton("حفظ التعديل") { _, _ ->
                 if (persistChanges) {
                     saveBitmapToFile(currentBitmap, File(imagePath))
-                    refreshCurrentView()
+                    onSaved?.invoke() ?: refreshCurrentView()
                     toast("تم حفظ تعديل الصورة")
                 }
             }
@@ -1053,6 +1286,8 @@ class MainActivity : Activity() {
                     sciName,
                     "",
                     imagePath,
+                    selectedSciClassification,
+                    selectedSciBrandsSummary,
                     selectedSciIndications,
                     selectedSciMechanism,
                     selectedSciContraindications
@@ -1083,13 +1318,17 @@ class MainActivity : Activity() {
         sciName: String,
         details: String,
         imgPath: String?,
+        classification: String = "",
+        brandsSummary: String = "",
         indications: String = "",
         mechanism: String = "",
         contraindications: String = ""
     ) {
         val textSummary = buildString {
             append("الدواء: $brandName")
-            if (sciName.isNotEmpty()) append("\nالاسم العلمي (البدائل): $sciName")
+            if (sciName.isNotEmpty()) append("\nالاسم العلمي: $sciName")
+            if (classification.isNotEmpty()) append("\nالتصنيف: $classification")
+            if (brandsSummary.isNotEmpty()) append("\nالأسماء التجارية: $brandsSummary")
             if (details.isNotEmpty()) append("\n$details")
             if (indications.isNotEmpty()) append("\nدواعي الاستخدام: $indications")
             if (mechanism.isNotEmpty()) append("\nآلية العمل: $mechanism")
@@ -1133,14 +1372,20 @@ class MainActivity : Activity() {
                         else -> null
                     }
                     bitmap?.let {
-                        val file = File(filesDir, "med_${System.currentTimeMillis()}.jpg")
+                        val prefix = if (imageTargetIsScientific) "sci_" else "med_"
+                        val file = File(filesDir, "$prefix${System.currentTimeMillis()}.jpg")
                         saveBitmapToFile(it, file)
-                        tempImagePath = file.absolutePath
-                        tempImageView?.setImageBitmap(it)
+                        if (imageTargetIsScientific) {
+                            activeSciDialogImagePath = file.absolutePath
+                            activeSciDialogPreview?.setImageBitmap(it)
+                        } else {
+                            tempImagePath = file.absolutePath
+                            tempImageView?.setImageBitmap(it)
+                        }
                     }
                 }
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             toast("تعذر إتمام العملية")
         }
     }
@@ -1186,6 +1431,8 @@ class MainActivity : Activity() {
                         val sciName = sciObj.optString("name", "").trim()
                         if (sciName.isEmpty()) continue
 
+                        val classification = sciObj.optString("classification", "").trim()
+                        val brandsSummary = sciObj.optString("brands_summary", "").trim()
                         val indications = sciObj.optString("indications", "").trim()
                         val mechanism = sciObj.optString("mechanism", "").trim()
                         val contraindications = sciObj.optString("contraindications", "").trim()
@@ -1195,6 +1442,8 @@ class MainActivity : Activity() {
                             val cv = ContentValues().apply {
                                 put("category_id", catId)
                                 put("name", sciName)
+                                put("classification", classification)
+                                put("brands_summary", brandsSummary)
                                 put("indications", indications)
                                 put("mechanism", mechanism)
                                 put("contraindications", contraindications)
@@ -1205,6 +1454,8 @@ class MainActivity : Activity() {
                         } else {
                             val existing = getScientificRow(wdb, sciId)
                             val patch = ContentValues().apply {
+                                if (existing.classification.isBlank() && classification.isNotBlank()) put("classification", classification)
+                                if (existing.brandsSummary.isBlank() && brandsSummary.isNotBlank()) put("brands_summary", brandsSummary)
                                 if (existing.indications.isBlank() && indications.isNotBlank()) put("indications", indications)
                                 if (existing.mechanism.isBlank() && mechanism.isNotBlank()) put("mechanism", mechanism)
                                 if (existing.contraindications.isBlank() && contraindications.isNotBlank()) put("contraindications", contraindications)
@@ -1248,14 +1499,14 @@ class MainActivity : Activity() {
                 .setTitle("نتيجة الاستيراد")
                 .setMessage(
                     "عائلات جديدة: $addedCats\n" +
-                    "أسماء علمية جديدة: $addedSci\n" +
-                    "أسماء علمية مُكمّلة: $updatedSci\n" +
+                    "أصناف جديدة: $addedSci\n" +
+                    "أصناف مُكمّلة: $updatedSci\n" +
                     "مكررة بدون تغيير: $skippedSci\n" +
                     "بدائل تجارية مضافة: $addedBrands"
                 )
                 .setPositiveButton("حسناً", null)
                 .show()
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             toast("فشل الاستيراد: تأكد من صيغة JSON")
         }
     }
@@ -1270,7 +1521,7 @@ class MainActivity : Activity() {
 
     private fun getScientificRow(db: SQLiteDatabase, sciId: Long): SciInfoRow {
         val c = db.rawQuery(
-            "SELECT indications, mechanism, contraindications FROM scientific_names WHERE id=? LIMIT 1",
+            "SELECT classification, brands_summary, indications, mechanism, contraindications, image_path FROM scientific_names WHERE id=? LIMIT 1",
             arrayOf(sciId.toString())
         )
         return c.use {
@@ -1278,9 +1529,12 @@ class MainActivity : Activity() {
                 SciInfoRow(
                     it.getString(0) ?: "",
                     it.getString(1) ?: "",
-                    it.getString(2) ?: ""
+                    it.getString(2) ?: "",
+                    it.getString(3) ?: "",
+                    it.getString(4) ?: "",
+                    it.getString(5)
                 )
-            } else SciInfoRow("", "", "")
+            } else SciInfoRow("", "", "", "", "", null)
         }
     }
 
@@ -1301,16 +1555,20 @@ class MainActivity : Activity() {
                 val catObj = JSONObject().put("id", c1.getLong(0)).put("name", c1.getString(1))
                 val scis = JSONArray()
                 val c2 = db.readableDatabase.rawQuery(
-                    "SELECT id, name, indications, mechanism, contraindications FROM scientific_names WHERE category_id=?",
+                    "SELECT id, name, classification, brands_summary, indications, mechanism, contraindications, image_path FROM scientific_names WHERE category_id=?",
                     arrayOf(c1.getLong(0).toString())
                 )
                 while (c2.moveToNext()) {
+                    val imgFile = c2.getString(7)?.let { File(it).name } ?: ""
                     val sciObj = JSONObject()
                         .put("id", c2.getLong(0))
                         .put("name", c2.getString(1))
-                        .put("indications", c2.getString(2) ?: "")
-                        .put("mechanism", c2.getString(3) ?: "")
-                        .put("contraindications", c2.getString(4) ?: "")
+                        .put("classification", c2.getString(2) ?: "")
+                        .put("brands_summary", c2.getString(3) ?: "")
+                        .put("indications", c2.getString(4) ?: "")
+                        .put("mechanism", c2.getString(5) ?: "")
+                        .put("contraindications", c2.getString(6) ?: "")
+                        .put("image_file", imgFile)
                     val brands = JSONArray()
                     val c3 = db.readableDatabase.rawQuery(
                         "SELECT name, strength, form, notes FROM brands WHERE sci_id=?",
@@ -1346,16 +1604,25 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun makeCard(title: String, subtitle: String, onClick: () -> Unit): LinearLayout {
+    private fun makeCard(title: String, subtitle: String, imgPath: String?, onClick: () -> Unit): LinearLayout {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = roundBg(cardColor, 20f)
-            setPadding(28, 24, 28, 24)
+            setPadding(24, 20, 24, 20)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = 14 }
             setOnClickListener { onClick() }
+        }
+        if (imgPath != null) {
+            val img = ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(120, 120).apply { marginEnd = 16 }
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                background = roundBg(imgBgColor, 12f)
+                if (File(imgPath).exists()) setImageBitmap(BitmapFactory.decodeFile(imgPath))
+            }
+            card.addView(img)
         }
         val textCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

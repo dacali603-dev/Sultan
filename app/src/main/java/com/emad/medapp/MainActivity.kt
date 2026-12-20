@@ -221,14 +221,47 @@ class MainActivity : Activity() {
         "أوميبرازول" to "Omeprazole", "ديكلوفيناك" to "Diclofenac",
         "سيفكسيم" to "Cefixime", "سيفالكسين" to "Cephalexin",
         "سيفترياكسون" to "Ceftriaxone", "ميتفورمين" to "Metformin",
-        "أتورفاستاتين" to "Atorvastatin", "اتورفاستاتين" to "Atorvastatin",
-        "لوسارتان" to "Losartan", "أملوديبين" to "Amlodipine",
-        "أسبرين" to "Aspirin", "كلوبيدوغريل" to "Clopidogrel",
-        "ليفوثيروكسين" to "Levothyroxine", "سيتيريزين" to "Cetirizine",
-        "لوراتادين" to "Loratadine", "بانتوبرازول" to "Pantoprazole"
+        "جلبنكلاميد" to "Glyburide", "غلبنكلاميد" to "Glyburide",
+        "غليبنكلاميد" to "Glyburide", "غليبوريد" to "Glyburide",
+        "جليبنكلاميد" to "Glyburide", "جليبورايد" to "Glyburide",
+        "جليميبرايد" to "Glimepiride", "أتورفاستاتين" to "Atorvastatin",
+        "اتورفاستاتين" to "Atorvastatin", "لوسارتان" to "Losartan",
+        "أملوديبين" to "Amlodipine", "أسبرين" to "Aspirin",
+        "كلوبيدوغريل" to "Clopidogrel", "ليفوثيروكسين" to "Levothyroxine",
+        "سيتيريزين" to "Cetirizine", "لوراتادين" to "Loratadine",
+        "بانتوبرازول" to "Pantoprazole"
+    )
+
+    private val ocrStopWords = setOf(
+        "lipid", "lipids", "tablet", "tablets", "film", "coated", "capsule",
+        "capsules", "mg", "ml", "mcg", "oral", "for", "the", "and", "with",
+        "pack", "box", "strip", "pharma", "pharmaceutical", "pharmaceuticals",
+        "labs", "laboratories", "company", "co", "ltd"
     )
 
     private val treeProfiles = mapOf(
+        "glyburide" to DrugTreeProfile(
+            categoryName = "أدوية السكري والأيض",
+            familyName = "خافضات السكر الفموية",
+            groupName = "السلفونيل يوريا (Sulfonylureas)",
+            generationName = "الجيل الثاني",
+            classificationText = "أدوية السكري ← سلفونيل يوريا ← الجيل الثاني (Glyburide)",
+            descriptionHint = "خافض للسكر من فئة السلفونيل يوريا يُستخدم لعلاج السكري من النوع الثاني.",
+            mechanismHint = "يحفّز خلايا بيتا في البنكرياس على إفراز الأنسولين عبر إغلاق قنوات البوتاسيوم المعتمدة على ATP.",
+            contraindicationsHint = "السكري من النوع الأول، الحماض الكيتوني السكري، فرط التحسس للسلفونيل يوريا، القصور الكبدي أو الكلوي الشديد.",
+            interactionsHint = "مضادات الفطريات الأزولية، كلاريثروميسين، وارفارين، حاصرات بيتا (قد تخفي أعراض هبوط السكر)."
+        ),
+        "glimepiride" to DrugTreeProfile(
+            categoryName = "أدوية السكري والأيض",
+            familyName = "خافضات السكر الفموية",
+            groupName = "السلفونيل يوريا (Sulfonylureas)",
+            generationName = "الجيل الثالث",
+            classificationText = "أدوية السكري ← سلفونيل يوريا ← الجيل الثالث (Glimepiride)",
+            descriptionHint = "خافض للسكر فموي طويل المفعول لعلاج السكري من النوع الثاني.",
+            mechanismHint = "يزيد إفراز الأنسولين من البنكرياس ويحسّن حساسية الأنسجة المحيطية للأنسولين.",
+            contraindicationsHint = "السكري من النوع الأول، الحماض الكيتوني السكري، فرط التحسس للسلفونيل يوريا.",
+            interactionsHint = "فلوكونازول، مضادات الالتهاب غير الستيرويدية، وارفارين، إنسولين."
+        ),
         "amoxicillin" to DrugTreeProfile(
             categoryName = "مضادات البكتيريا",
             familyName = "بيتا لاكتام",
@@ -316,44 +349,22 @@ class MainActivity : Activity() {
             setPadding(0, 0, 0, 8)
         }
         backBtn = Button(this).apply {
-            text = "◀"
-            textSize = 13f
-            minWidth = 0
-            minimumWidth = 0
-            setPadding(14, 8, 14, 8)
-            visibility = View.GONE
-            setOnClickListener { goBack() }
+            text = "◀"; textSize = 13f; minWidth = 0; minimumWidth = 0; setPadding(14, 8, 14, 8)
+            visibility = View.GONE; setOnClickListener { goBack() }
         }
         headerTitle = TextView(this).apply {
-            text = "إضافة وجلب"
-            textSize = 15f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
+            text = "إضافة وجلب"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = 6
-                marginEnd = 6
+                marginStart = 6; marginEnd = 6
             }
         }
         catalogBtn = Button(this).apply {
-            text = "🌳 الشجرة"
-            textSize = 12f
-            minWidth = 0
-            minimumWidth = 0
-            setPadding(12, 8, 12, 8)
-            setOnClickListener {
-                searchBar.setText("")
-                currentLevel = 1
-                refreshView()
-            }
+            text = "🌳 الشجرة"; textSize = 12f; minWidth = 0; minimumWidth = 0; setPadding(12, 8, 12, 8)
+            setOnClickListener { searchBar.setText(""); currentLevel = 1; refreshView() }
         }
         themeBtn = Button(this).apply {
-            text = "☀️"
-            textSize = 12f
-            minWidth = 0
-            minimumWidth = 0
-            setPadding(12, 8, 12, 8)
+            text = "☀️"; textSize = 12f; minWidth = 0; minimumWidth = 0; setPadding(12, 8, 12, 8)
             setOnClickListener {
                 isDarkMode = !isDarkMode
                 getSharedPreferences("med_prefs", Context.MODE_PRIVATE).edit().putBoolean("dark_mode", isDarkMode).apply()
@@ -361,29 +372,15 @@ class MainActivity : Activity() {
             }
         }
         editToggleBtn = ToggleButton(this).apply {
-            textOff = "🔒"
-            textOn = "🔓"
-            text = "🔒"
-            textSize = 12f
-            minWidth = 0
-            minimumWidth = 0
-            setPadding(10, 8, 10, 8)
-            setOnCheckedChangeListener { _, isChecked ->
-                editMode = isChecked
-                refreshView()
-            }
+            textOff = "🔒"; textOn = "🔓"; text = "🔒"; textSize = 12f; minWidth = 0; minimumWidth = 0; setPadding(10, 8, 10, 8)
+            setOnCheckedChangeListener { _, isChecked -> editMode = isChecked; refreshView() }
         }
-        topBar.addView(backBtn)
-        topBar.addView(headerTitle)
-        topBar.addView(catalogBtn)
-        topBar.addView(themeBtn)
-        topBar.addView(editToggleBtn)
+        topBar.addView(backBtn); topBar.addView(headerTitle); topBar.addView(catalogBtn); topBar.addView(themeBtn); topBar.addView(editToggleBtn)
         rootLayout.addView(topBar)
 
         searchBar = EditText(this).apply {
             hint = "🔍 ابحث بالاسم العلمي، التجاري، العائلة، المجموعة، أو الجيل..."
-            maxLines = 1
-            setPadding(22, 14, 22, 14)
+            maxLines = 1; setPadding(22, 14, 22, 14)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = 10 }
@@ -404,35 +401,31 @@ class MainActivity : Activity() {
         val contentHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         entryPanel = buildEntryPanel()
         mainContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        contentHolder.addView(entryPanel)
-        contentHolder.addView(mainContainer)
-        scrollView.addView(contentHolder)
-        rootLayout.addView(scrollView)
+        contentHolder.addView(entryPanel); contentHolder.addView(mainContainer)
+        scrollView.addView(contentHolder); rootLayout.addView(scrollView)
 
         setContentView(rootLayout)
         applyTheme()
     }
 
     private fun buildEntryPanel(): LinearLayout {
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(16, 16, 16, 16)
-        }
-        sciNameInput = EditText(this).apply {
-            hint = "الاسم العلمي (عربي أو إنجليزي)"
-            setPadding(14, 14, 14, 14)
-        }
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(16, 16, 16, 16) }
+        sciNameInput = EditText(this).apply { hint = "الاسم العلمي (عربي أو إنجليزي)"; setPadding(14, 14, 14, 14) }
         fetchBtn = Button(this).apply {
             text = "🌐 جلب تلقائي كامل (الشجرة + الوصف + التداخلات)"
-            setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = 8; bottomMargin = 10 }
             setOnClickListener {
                 val name = sciNameInput.text.toString().trim()
                 if (name.isEmpty()) {
-                    toast("اكتب الاسم العلمي أو اختر صورة الصنف")
+                    val img = currentEntryImgPath
+                    if (img != null && File(img).exists()) {
+                        recognizeTextFromImageOnline(File(img)) { showRecognizedNameDialog(it) }
+                    } else {
+                        toast("اكتب الاسم العلمي أو اختر صورة الصنف")
+                    }
                     return@setOnClickListener
                 }
                 fetchAndClassify(name)
@@ -451,9 +444,7 @@ class MainActivity : Activity() {
 
         sciPreview = ImageView(this).apply {
             layoutParams = LinearLayout.LayoutParams(260, 190).apply {
-                gravity = Gravity.CENTER
-                topMargin = 12
-                bottomMargin = 8
+                gravity = Gravity.CENTER; topMargin = 12; bottomMargin = 8
             }
             scaleType = ImageView.ScaleType.FIT_CENTER
             setOnClickListener {
@@ -466,10 +457,7 @@ class MainActivity : Activity() {
             }
         }
 
-        val imgRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
+        val imgRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         imgRow.addView(Button(this).apply {
             text = "📷 تصوير"
             setOnClickListener {
@@ -481,18 +469,12 @@ class MainActivity : Activity() {
             text = "🖼️ صورة"
             setOnClickListener {
                 imageTargetIsScientific = true
-                startActivityForResult(
-                    Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI),
-                    REQ_PICK_IMAGE
-                )
+                startActivityForResult(Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI), REQ_PICK_IMAGE)
             }
         })
         imgRow.addView(Button(this).apply {
             text = "✖"
-            setOnClickListener {
-                currentEntryImgPath = null
-                sciPreview.setImageDrawable(null)
-            }
+            setOnClickListener { currentEntryImgPath = null; sciPreview.setImageDrawable(null) }
         })
 
         val bottomRow = LinearLayout(this).apply {
@@ -502,71 +484,49 @@ class MainActivity : Activity() {
             ).apply { topMargin = 14 }
         }
         saveEntryBtn = Button(this).apply {
-            text = "💾 حفظ وفتح الشجرة"
-            setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f).apply {
-                marginEnd = 10
-            }
+            text = "💾 حفظ وفتح الشجرة"; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f).apply { marginEnd = 10 }
             setOnClickListener { saveEntryAndOpenSortedView() }
         }
         backupBtn = Button(this).apply {
-            text = "📦 JSON"
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.7f)
+            text = "📦 JSON"; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.7f)
             setOnClickListener { showDataMenuDialog() }
         }
-        bottomRow.addView(saveEntryBtn)
-        bottomRow.addView(backupBtn)
+        bottomRow.addView(saveEntryBtn); bottomRow.addView(backupBtn)
 
         for (v in listOf(
             sciNameInput, fetchBtn, familyInput, groupInput, genInput,
             classInput, brandsInput, descInput, indInput, mechInput,
             contraInput, interInput, sciPreview, imgRow, bottomRow
-        )) {
-            panel.addView(v)
-        }
+        )) panel.addView(v)
         return panel
     }
 
     private fun applyThemePalette() {
         if (isDarkMode) {
-            bgColor = Color.parseColor("#121212")
-            cardColor = Color.parseColor("#1E1E1E")
-            imgBgColor = Color.parseColor("#2B2B2B")
-            textPrimary = Color.parseColor("#EAEAEA")
-            textSecondary = Color.parseColor("#A0A0A0")
+            bgColor = Color.parseColor("#121212"); cardColor = Color.parseColor("#1E1E1E"); imgBgColor = Color.parseColor("#2B2B2B")
+            textPrimary = Color.parseColor("#EAEAEA"); textSecondary = Color.parseColor("#A0A0A0")
         } else {
-            bgColor = Color.parseColor("#F4F6F8")
-            cardColor = Color.parseColor("#FFFFFF")
-            imgBgColor = Color.parseColor("#E5E9EE")
-            textPrimary = Color.parseColor("#182026")
-            textSecondary = Color.parseColor("#5C6B73")
+            bgColor = Color.parseColor("#F4F6F8"); cardColor = Color.parseColor("#FFFFFF"); imgBgColor = Color.parseColor("#E5E9EE")
+            textPrimary = Color.parseColor("#182026"); textSecondary = Color.parseColor("#5C6B73")
         }
     }
 
     private fun applyTheme() {
         applyThemePalette()
-        window.decorView.setBackgroundColor(bgColor)
-        rootLayout.setBackgroundColor(bgColor)
+        window.decorView.setBackgroundColor(bgColor); rootLayout.setBackgroundColor(bgColor)
         themeBtn.text = if (isDarkMode) "☀️" else "🌙"
-        brandHeader.setTextColor(accentColor)
-        brandHeader.background = roundBg(cardColor, 16f)
+        brandHeader.setTextColor(accentColor); brandHeader.background = roundBg(cardColor, 16f)
         for (b in listOf(backBtn, catalogBtn, themeBtn, editToggleBtn, backupBtn)) {
-            b.setTextColor(textPrimary)
-            b.background = roundBg(cardColor, 16f)
+            b.setTextColor(textPrimary); b.background = roundBg(cardColor, 16f)
         }
         headerTitle.setTextColor(textPrimary)
-        searchBar.setTextColor(textPrimary)
-        searchBar.setHintTextColor(textSecondary)
-        searchBar.background = roundBg(cardColor, 18f)
+        searchBar.setTextColor(textPrimary); searchBar.setHintTextColor(textSecondary); searchBar.background = roundBg(cardColor, 18f)
         entryPanel.background = roundBg(cardColor, 20f)
         for (et in listOf(
             sciNameInput, familyInput, groupInput, genInput, classInput,
             brandsInput, descInput, indInput, mechInput, contraInput, interInput
-        )) {
-            et.setTextColor(textPrimary)
-            et.setHintTextColor(textSecondary)
-        }
+        )) { et.setTextColor(textPrimary); et.setHintTextColor(textSecondary) }
         sciPreview.setBackgroundColor(imgBgColor)
         fetchBtn.background = roundBg(Color.parseColor("#455A64"), 16f)
         saveEntryBtn.background = roundBg(accentColor, 16f)
@@ -576,10 +536,7 @@ class MainActivity : Activity() {
     private fun refreshView() {
         mainContainer.removeAllViews()
         if (searchBar.text?.toString()?.trim()?.isNotEmpty() == true) {
-            entryPanel.visibility = View.GONE
-            backBtn.visibility = View.VISIBLE
-            headerTitle.text = "نتائج البحث"
-            return
+            entryPanel.visibility = View.GONE; backBtn.visibility = View.VISIBLE; headerTitle.text = "نتائج البحث"; return
         }
         when (currentLevel) {
             0 -> { entryPanel.visibility = View.VISIBLE; backBtn.visibility = View.GONE; headerTitle.text = "إضافة وجلب" }
@@ -591,33 +548,23 @@ class MainActivity : Activity() {
     }
 
     private fun goBack() {
-        if (searchBar.text?.toString()?.trim()?.isNotEmpty() == true) {
-            searchBar.setText("")
-            return
-        }
-        if (currentLevel > 0) {
-            currentLevel--
-            refreshView()
-        }
+        if (searchBar.text?.toString()?.trim()?.isNotEmpty() == true) { searchBar.setText(""); return }
+        if (currentLevel > 0) { currentLevel--; refreshView() }
     }
 
     override fun onBackPressed() {
-        if (currentLevel > 0 || searchBar.text?.toString()?.trim()?.isNotEmpty() == true) goBack()
-        else super.onBackPressed()
+        if (currentLevel > 0 || searchBar.text?.toString()?.trim()?.isNotEmpty() == true) goBack() else super.onBackPressed()
     }
 
-    // ==================== OCR عبر الإنترنت + ترجمة + openFDA ====================
+    // ==================== OCR ذكي + ترجمة عربية شاملة + openFDA ====================
     private fun recognizeTextFromImageOnline(file: File, onResult: (String) -> Unit) {
-        toast("🌐 جارٍ قراءة النص من الصورة...")
+        toast("🌐 جارٍ قراءة الاسم من الصورة...")
         Thread {
             var extracted = ""
             try {
                 val boundary = "----MedBoundary${System.currentTimeMillis()}"
                 val conn = (URL("https://api.ocr.space/parse/image").openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    doOutput = true
-                    connectTimeout = 25000
-                    readTimeout = 25000
+                    requestMethod = "POST"; doOutput = true; connectTimeout = 25000; readTimeout = 25000
                     setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
                 }
                 DataOutputStream(conn.outputStream).use { out ->
@@ -631,9 +578,13 @@ class MainActivity : Activity() {
                     val body = conn.inputStream.bufferedReader().use { it.readText() }
                     val parsed = JSONObject(body).optJSONArray("ParsedResults")
                     val fullText = parsed?.optJSONObject(0)?.optString("ParsedText", "") ?: ""
-                    extracted = fullText.split("\n", "\r", " ")
+                    val tokens = fullText.split(Regex("[\\r\\n\\s,;/]+"))
                         .map { it.trim().replace(Regex("[^A-Za-z-]"), "") }
-                        .firstOrNull { it.length >= 4 && !it.all { ch -> ch.isDigit() } } ?: ""
+                        .filter { token ->
+                            val low = token.lowercase(Locale.US)
+                            token.length >= 4 && !token.all { it.isDigit() } && low !in ocrStopWords
+                        }
+                    extracted = tokens.firstOrNull { it.length >= 6 } ?: tokens.firstOrNull() ?: ""
                 }
                 conn.disconnect()
             } catch (_: Exception) {}
@@ -644,10 +595,10 @@ class MainActivity : Activity() {
     private fun showRecognizedNameDialog(detectedName: String) {
         val input = EditText(this).apply {
             setText(detectedName)
-            hint = "تأكيد أو تعديل اسم الصنف"
+            hint = "تأكيد أو تعديل اسم الصنف المستخرج"
         }
         AlertDialog.Builder(this)
-            .setTitle("الاسم المستخرج من الصورة")
+            .setTitle("جلب المعلومات حسب الصورة")
             .setView(input)
             .setPositiveButton("جلب كامل البيانات") { _, _ ->
                 val name = input.text.toString().trim()
@@ -662,21 +613,31 @@ class MainActivity : Activity() {
 
     private fun containsArabic(s: String): Boolean = s.any { it in '\u0600'..'\u06FF' }
 
-    private fun resolveGenericQuery(rawName: String, onResolved: (String) -> Unit) {
+    private fun normalizeArabic(s: String): String =
+        s.replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا')
+            .replace('ى', 'ي').replace('ة', 'ه').trim()
+
+    private fun resolveGenericQuery(rawName: String, onResolved: (List<String>) -> Unit) {
         val cleaned = rawName.trim()
-        arabicToGenericMap[cleaned]?.let { onResolved(it); return }
-        val norm = cleaned.replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا')
-        arabicToGenericMap[norm]?.let { onResolved(it); return }
+        val norm = normalizeArabic(cleaned)
+        arabicToGenericMap[cleaned]?.let { onResolved(listOf(it)); return }
+        arabicToGenericMap[norm]?.let { onResolved(listOf(it)); return }
         if (!containsArabic(cleaned)) {
-            onResolved(cleaned)
+            onResolved(listOf(cleaned))
             return
         }
         Thread {
-            val candidate = translatePair(cleaned, "ar|en")
-                ?.replace(Regex("[^A-Za-z\\s-]"), "")
-                ?.trim()
-                ?.takeIf { it.isNotBlank() } ?: cleaned
-            runOnUiThread { onResolved(candidate) }
+            val candidates = LinkedHashSet<String>()
+            translatePair(cleaned, "ar|en")?.let { t ->
+                val cleanEn = t.replace(Regex("[^A-Za-z\\s-]"), "").trim()
+                if (cleanEn.isNotBlank()) candidates.add(cleanEn)
+            }
+            translateFallback(cleaned)?.let { t ->
+                val cleanEn = t.replace(Regex("[^A-Za-z\\s-]"), "").trim()
+                if (cleanEn.isNotBlank()) candidates.add(cleanEn)
+            }
+            if (candidates.isEmpty()) candidates.add(cleaned)
+            runOnUiThread { onResolved(candidates.toList()) }
         }.start()
     }
 
@@ -688,56 +649,76 @@ class MainActivity : Activity() {
         val gen = if (epc.isNotBlank()) cleanText(translatePair(epc, "en|ar") ?: epc) else "عام / غير محدد"
         val cat = when {
             lower.contains("cillin") || lower.contains("cef") || lower.contains("mycin") || lower.contains("floxacin") -> "مضادات البكتيريا"
-            lower.contains("formin") || lower.contains("gliptin") -> "أدوية السكري والأيض"
+            lower.contains("formin") || lower.contains("gliptin") || lower.contains("buride") || lower.contains("piride") -> "أدوية السكري والأيض"
+            lower.contains("statin") || lower.contains("sartan") || lower.contains("pril") || lower.contains("dipine") -> "القلب والأوعية"
             else -> "أصناف متنوعة"
         }
         return DrugTreeProfile(cat, cat, gen, gen, if (epc.isNotBlank()) "$cat ← $gen" else cat, "", "", "", "")
+    }
+
+    private fun queryOpenFdaItem(queryName: String): JSONObject? {
+        val encoded = URLEncoder.encode("\"$queryName\"", "UTF-8")
+        val endpoints = listOf(
+            "https://api.fda.gov/drug/label.json?search=(openfda.generic_name:$encoded+OR+openfda.substance_name:$encoded)&limit=1",
+            "https://api.fda.gov/drug/label.json?search=openfda.brand_name:$encoded&limit=1",
+            "https://api.fda.gov/drug/label.json?search=$encoded&limit=1"
+        )
+        for (urlStr in endpoints) {
+            try {
+                val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"; connectTimeout = 15000; readTimeout = 15000
+                }
+                val code = conn.responseCode
+                if (code == 200) {
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    conn.disconnect()
+                    val results = JSONObject(body).optJSONArray("results")
+                    if (results != null && results.length() > 0) return results.getJSONObject(0)
+                } else {
+                    conn.disconnect()
+                }
+            } catch (_: Exception) {}
+        }
+        return null
     }
 
     private fun fetchAndClassify(sciName: String) {
         fetchBtn.isEnabled = false
         val old = fetchBtn.text
         fetchBtn.text = "⏳ جارٍ الجلب والفرز..."
-        resolveGenericQuery(sciName) { queryName ->
+
+        resolveGenericQuery(sciName) { candidates ->
             Thread {
-                var profile = DrugTreeProfile("أصناف متنوعة", "أصناف متنوعة", "عام", "عام / غير محدد", "", "", "", "", "")
-                var desc = ""; var ind = ""; var mech = ""; var contra = ""; var inter = ""; var err: String? = null
-                try {
-                    val encoded = URLEncoder.encode("\"$queryName\"", "UTF-8")
-                    val conn = (URL("https://api.fda.gov/drug/label.json?search=(openfda.generic_name:$encoded+OR+openfda.substance_name:$encoded)&limit=1")
-                        .openConnection() as HttpURLConnection).apply {
-                        requestMethod = "GET"
-                        connectTimeout = 20000
-                        readTimeout = 20000
+                var matchedQuery = candidates.firstOrNull() ?: sciName
+                var item: JSONObject? = null
+                for (cand in candidates) {
+                    val found = queryOpenFdaItem(cand)
+                    if (found != null) {
+                        item = found
+                        matchedQuery = cand
+                        break
                     }
-                    if (conn.responseCode == 200) {
-                        val results = JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optJSONArray("results")
-                        if (results != null && results.length() > 0) {
-                            val item = results.getJSONObject(0)
-                            profile = matchTreeProfile(queryName, item)
-                            val rawDesc = extractFdaField(item, "description")
-                            val rawInd = extractFdaField(item, "indications_and_usage")
-                            val rawMech = extractFdaField(item, "mechanism_of_action")
-                            val rawContra = extractFdaField(item, "contraindications")
-                            val rawInter = extractFdaField(item, "drug_interactions")
-                            if (rawDesc.isNotBlank()) desc = cleanText(translatePair(rawDesc, "en|ar") ?: rawDesc)
-                            if (rawInd.isNotBlank()) ind = cleanText(translatePair(rawInd, "en|ar") ?: rawInd)
-                            mech = if (rawMech.isNotBlank()) cleanText(translatePair(rawMech, "en|ar") ?: rawMech) else profile.mechanismHint
-                            contra = if (rawContra.isNotBlank()) cleanText(translatePair(rawContra, "en|ar") ?: rawContra) else profile.contraindicationsHint
-                            inter = if (rawInter.isNotBlank()) cleanText(translatePair(rawInter, "en|ar") ?: rawInter) else profile.interactionsHint
-                        } else {
-                            profile = matchTreeProfile(queryName, null)
-                            if (profile.mechanismHint.isBlank()) err = "لم يُعثر على سجل لـ $queryName"
-                        }
-                    } else {
-                        profile = matchTreeProfile(queryName, null)
-                        if (profile.mechanismHint.isBlank()) err = "تعذر الوصول (رمز ${conn.responseCode})"
-                    }
-                    conn.disconnect()
-                } catch (e: Exception) {
-                    profile = matchTreeProfile(queryName, null)
-                    if (profile.mechanismHint.isBlank()) err = "خطأ: ${e.message ?: "تحقق من الإنترنت"}"
                 }
+
+                val profile = matchTreeProfile(matchedQuery, item)
+                var desc = ""; var ind = ""; var mech = ""; var contra = ""; var inter = ""
+                var err: String? = null
+
+                if (item != null) {
+                    val rawDesc = extractFdaField(item, "description")
+                    val rawInd = extractFdaField(item, "indications_and_usage")
+                    val rawMech = extractFdaField(item, "mechanism_of_action")
+                    val rawContra = extractFdaField(item, "contraindications")
+                    val rawInter = extractFdaField(item, "drug_interactions")
+                    if (rawDesc.isNotBlank()) desc = cleanText(translatePair(rawDesc, "en|ar") ?: rawDesc)
+                    if (rawInd.isNotBlank()) ind = cleanText(translatePair(rawInd, "en|ar") ?: rawInd)
+                    mech = if (rawMech.isNotBlank()) cleanText(translatePair(rawMech, "en|ar") ?: rawMech) else profile.mechanismHint
+                    contra = if (rawContra.isNotBlank()) cleanText(translatePair(rawContra, "en|ar") ?: rawContra) else profile.contraindicationsHint
+                    inter = if (rawInter.isNotBlank()) cleanText(translatePair(rawInter, "en|ar") ?: rawInter) else profile.interactionsHint
+                } else if (profile.mechanismHint.isBlank()) {
+                    err = "لم يُعثر على سجل لـ ($sciName) في openFDA"
+                }
+
                 runOnUiThread {
                     fetchBtn.isEnabled = true
                     fetchBtn.text = old
@@ -753,7 +734,7 @@ class MainActivity : Activity() {
                         mechInput.setText(mech.ifBlank { profile.mechanismHint })
                         contraInput.setText(contra.ifBlank { profile.contraindicationsHint })
                         interInput.setText(inter.ifBlank { profile.interactionsHint })
-                        toast("تم الجلب: ${profile.categoryName} ← ${profile.generationName}")
+                        toast("تم الجلب ($matchedQuery): ${profile.categoryName}")
                     }
                 }
             }.start()
@@ -764,41 +745,42 @@ class MainActivity : Activity() {
         val arr = item.optJSONArray(key) ?: return ""
         var t = arr.optString(0, "")
             .replace(Regex("(?i)^\\s*\\d+\\s*[A-Z\\s]+\\s*"), "")
-            .replace("\\s+".toRegex(), " ")
-            .trim()
+            .replace("\\s+".toRegex(), " ").trim()
         if (t.length > 460) t = t.take(460) + "..."
         return t
     }
 
     private fun cleanText(raw: String): String =
         raw.replace(Regex("[^\\p{L}\\p{N}\\s.,،؛:()\\-/%←]"), " ")
-            .replace(Regex("\\s+"), " ")
-            .trim()
+            .replace(Regex("\\s+"), " ").trim()
 
     private fun translatePair(text: String, pair: String): String? = try {
         val q = URLEncoder.encode(text.take(420), "UTF-8")
         val conn = (URL("https://api.mymemory.translated.net/get?q=$q&langpair=$pair").openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 12000
-            readTimeout = 12000
+            requestMethod = "GET"; connectTimeout = 12000; readTimeout = 12000
         }
         if (conn.responseCode == 200) {
             val res = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
                 .optJSONObject("responseData")?.optString("translatedText", "")?.trim()?.takeIf { it.isNotBlank() }
-            conn.disconnect()
-            res
-        } else {
-            conn.disconnect()
-            null
+            conn.disconnect(); res
+        } else { conn.disconnect(); null }
+    } catch (_: Exception) { null }
+
+    private fun translateFallback(arabicText: String): String? = try {
+        val q = URLEncoder.encode(arabicText, "UTF-8")
+        val conn = (URL("https://lingva.ml/api/v1/ar/en/$q").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"; connectTimeout = 10000; readTimeout = 10000
         }
+        if (conn.responseCode == 200) {
+            val res = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                .optString("translation", "").trim().takeIf { it.isNotBlank() }
+            conn.disconnect(); res
+        } else { conn.disconnect(); null }
     } catch (_: Exception) { null }
 
     private fun saveEntryAndOpenSortedView() {
         val name = sciNameInput.text.toString().trim()
-        if (name.isEmpty()) {
-            toast("الرجاء كتابة الاسم العلمي")
-            return
-        }
+        if (name.isEmpty()) { toast("الرجاء كتابة الاسم العلمي"); return }
         val profile = matchTreeProfile(name, null)
         val catName = familyInput.text.toString().trim().ifBlank { profile.categoryName }
         val groupName = groupInput.text.toString().trim().ifBlank { profile.groupName }
@@ -810,19 +792,11 @@ class MainActivity : Activity() {
         if (catId == -1L) catId = wdb.insert("categories", null, ContentValues().apply { put("name", catName) })
 
         val cv = ContentValues().apply {
-            put("category_id", catId)
-            put("name", name)
-            put("family", catName)
-            put("drug_group", groupName)
-            put("generation", genName)
-            put("classification", classText)
-            put("brands_summary", brandsInput.text.toString().trim())
-            put("description", descInput.text.toString().trim())
-            put("indications", indInput.text.toString().trim())
-            put("mechanism", mechInput.text.toString().trim())
-            put("contraindications", contraInput.text.toString().trim())
-            put("interactions", interInput.text.toString().trim())
-            put("image_path", currentEntryImgPath)
+            put("category_id", catId); put("name", name); put("family", catName); put("drug_group", groupName)
+            put("generation", genName); put("classification", classText); put("brands_summary", brandsInput.text.toString().trim())
+            put("description", descInput.text.toString().trim()); put("indications", indInput.text.toString().trim())
+            put("mechanism", mechInput.text.toString().trim()); put("contraindications", contraInput.text.toString().trim())
+            put("interactions", interInput.text.toString().trim()); put("image_path", currentEntryImgPath)
         }
         val existingId = findIdByName(wdb, "scientific_names", name)
         val sciId = if (existingId == -1L) wdb.insert("scientific_names", null, cv)
@@ -832,8 +806,7 @@ class MainActivity : Activity() {
             sciNameInput, familyInput, groupInput, genInput, classInput,
             brandsInput, descInput, indInput, mechInput, contraInput, interInput
         )) et.setText("")
-        currentEntryImgPath = null
-        sciPreview.setImageDrawable(null)
+        currentEntryImgPath = null; sciPreview.setImageDrawable(null)
 
         openScientificDetail(catId, catName, genName, sciId, name)
         toast("تم الحفظ والفرز تحت: $catName ← $genName")
@@ -841,90 +814,41 @@ class MainActivity : Activity() {
 
     private fun openScientificDetail(catId: Long, catName: String, genName: String, sciId: Long, name: String) {
         val row = getScientificRow(db.readableDatabase, sciId)
-        selectedCatId = catId
-        selectedCatName = catName
-        selectedGenName = genName
-        selectedSciId = sciId
-        selectedSciName = name
-        selectedSciFamily = row.family
-        selectedSciGroup = row.drugGroup
-        selectedSciGen = row.generation
-        selectedSciClass = row.classification
-        selectedSciBrandsSum = row.brandsSummary
-        selectedSciDesc = row.description
-        selectedSciInd = row.indications
-        selectedSciMech = row.mechanism
-        selectedSciContra = row.contraindications
-        selectedSciInter = row.interactions
-        selectedSciImg = row.imagePath
-        currentLevel = 4
-        refreshView()
+        selectedCatId = catId; selectedCatName = catName; selectedGenName = genName; selectedSciId = sciId; selectedSciName = name
+        selectedSciFamily = row.family; selectedSciGroup = row.drugGroup; selectedSciGen = row.generation; selectedSciClass = row.classification
+        selectedSciBrandsSum = row.brandsSummary; selectedSciDesc = row.description; selectedSciInd = row.indications
+        selectedSciMech = row.mechanism; selectedSciContra = row.contraindications; selectedSciInter = row.interactions; selectedSciImg = row.imagePath
+        currentLevel = 4; refreshView()
     }
 
     // ==================== صفحات الشجرة ====================
     private fun loadCategories() {
-        val c = db.readableDatabase.rawQuery(
-            "SELECT c.id, c.name, COUNT(s.id) FROM categories c LEFT JOIN scientific_names s ON c.id = s.category_id GROUP BY c.id ORDER BY c.name",
-            null
-        )
+        val c = db.readableDatabase.rawQuery("SELECT c.id, c.name, COUNT(s.id) FROM categories c LEFT JOIN scientific_names s ON c.id = s.category_id GROUP BY c.id ORDER BY c.name", null)
         if (c.count == 0) addEmptyHint("لا توجد عائلات بعد.")
         while (c.moveToNext()) {
-            val id = c.getLong(0)
-            val name = c.getString(1)
-            val cnt = c.getInt(2)
-            val card = makeCard(name, "عدد الأصناف: $cnt", null) {
-                selectedCatId = id
-                selectedCatName = name
-                currentLevel = 2
-                refreshView()
-            }
-            if (editMode) addDeleteButton(card) {
-                confirmDelete("حذف ($name)؟") {
-                    db.writableDatabase.delete("categories", "id=?", arrayOf(id.toString()))
-                    refreshView()
-                }
-            }
+            val id = c.getLong(0); val name = c.getString(1); val cnt = c.getInt(2)
+            val card = makeCard(name, "عدد الأصناف: $cnt", null) { selectedCatId = id; selectedCatName = name; currentLevel = 2; refreshView() }
+            if (editMode) addDeleteButton(card) { confirmDelete("حذف ($name)؟") { db.writableDatabase.delete("categories", "id=?", arrayOf(id.toString())); refreshView() } }
             mainContainer.addView(card)
         }
         c.close()
     }
 
     private fun loadGenerations(catId: Long) {
-        val c = db.readableDatabase.rawQuery(
-            "SELECT COALESCE(NULLIF(generation, ''), 'عام / غير محدد'), COUNT(*) FROM scientific_names WHERE category_id=? GROUP BY 1 ORDER BY 1",
-            arrayOf(catId.toString())
-        )
+        val c = db.readableDatabase.rawQuery("SELECT COALESCE(NULLIF(generation, ''), 'عام / غير محدد'), COUNT(*) FROM scientific_names WHERE category_id=? GROUP BY 1 ORDER BY 1", arrayOf(catId.toString()))
         while (c.moveToNext()) {
-            val gen = c.getString(0)
-            val cnt = c.getInt(1)
-            mainContainer.addView(makeCard(gen, "عدد الأصناف: $cnt", null) {
-                selectedGenName = gen
-                currentLevel = 3
-                refreshView()
-            })
+            val gen = c.getString(0); val cnt = c.getInt(1)
+            mainContainer.addView(makeCard(gen, "عدد الأصناف: $cnt", null) { selectedGenName = gen; currentLevel = 3; refreshView() })
         }
         c.close()
     }
 
     private fun loadScientificByGeneration(catId: Long, genName: String) {
-        val c = db.readableDatabase.rawQuery(
-            "SELECT id, name, brands_summary, image_path FROM scientific_names WHERE category_id=? AND COALESCE(NULLIF(generation, ''), 'عام / غير محدد')=? ORDER BY name",
-            arrayOf(catId.toString(), genName)
-        )
+        val c = db.readableDatabase.rawQuery("SELECT id, name, brands_summary, image_path FROM scientific_names WHERE category_id=? AND COALESCE(NULLIF(generation, ''), 'عام / غير محدد')=? ORDER BY name", arrayOf(catId.toString(), genName))
         while (c.moveToNext()) {
-            val id = c.getLong(0)
-            val name = c.getString(1)
-            val sum = c.getString(2) ?: ""
-            val img = c.getString(3)
-            val card = makeCard(name, if (sum.isNotBlank()) "تجاري: $sum" else genName, img) {
-                openScientificDetail(catId, selectedCatName, genName, id, name)
-            }
-            if (editMode) addDeleteButton(card) {
-                confirmDelete("حذف ($name)؟") {
-                    db.writableDatabase.delete("scientific_names", "id=?", arrayOf(id.toString()))
-                    refreshView()
-                }
-            }
+            val id = c.getLong(0); val name = c.getString(1); val sum = c.getString(2) ?: ""; val img = c.getString(3)
+            val card = makeCard(name, if (sum.isNotBlank()) "تجاري: $sum" else genName, img) { openScientificDetail(catId, selectedCatName, genName, id, name) }
+            if (editMode) addDeleteButton(card) { confirmDelete("حذف ($name)؟") { db.writableDatabase.delete("scientific_names", "id=?", arrayOf(id.toString())); refreshView() } }
             mainContainer.addView(card)
         }
         c.close()
@@ -932,46 +856,20 @@ class MainActivity : Activity() {
 
     private fun addScientificInfoBanner() {
         val banner = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = roundBg(cardColor, 20f)
-            setPadding(22, 18, 22, 18)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 14 }
+            orientation = LinearLayout.VERTICAL; background = roundBg(cardColor, 20f); setPadding(22, 18, 22, 18)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 14 }
         }
-        val topRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, 10)
-        }
+        val topRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, 10) }
         val imgView = ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(170, 170).apply { marginEnd = 14 }
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            background = roundBg(imgBgColor, 14f)
+            layoutParams = LinearLayout.LayoutParams(170, 170).apply { marginEnd = 14 }; scaleType = ImageView.ScaleType.CENTER_CROP; background = roundBg(imgBgColor, 14f)
             val p = selectedSciImg
             if (p != null && File(p).exists()) setImageBitmap(BitmapFactory.decodeFile(p))
-            setOnClickListener {
-                if (p != null && File(p).exists()) showImageEditorDialog(selectedSciName, p) { refreshView() }
-            }
+            setOnClickListener { if (p != null && File(p).exists()) showImageEditorDialog(selectedSciName, p) { refreshView() } }
         }
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        col.addView(TextView(this).apply {
-            text = "🌳 العائلة: $selectedCatName • المجموعة: $selectedSciGroup • الجيل: $selectedSciGen"
-            textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(textPrimary)
-        })
-        col.addView(TextView(this).apply {
-            text = "💊 تجاري: ${selectedSciBrandsSum.ifBlank { "غير مسجل" }}"
-            textSize = 13f
-            setTextColor(accentColor)
-        })
-        topRow.addView(imgView)
-        topRow.addView(col)
-        banner.addView(topRow)
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
+        col.addView(TextView(this).apply { text = "🌳 العائلة: $selectedCatName • المجموعة: $selectedSciGroup • الجيل: $selectedSciGen"; textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setTextColor(textPrimary) })
+        col.addView(TextView(this).apply { text = "💊 تجاري: ${selectedSciBrandsSum.ifBlank { "غير مسجل" }}"; textSize = 13f; setTextColor(accentColor) })
+        topRow.addView(imgView); topRow.addView(col); banner.addView(topRow)
 
         for ((label, valText, colHex) in listOf(
             Triple("📝 الوصف", selectedSciDesc, textPrimary),
@@ -979,57 +877,29 @@ class MainActivity : Activity() {
             Triple("📋 دواعي الاستخدام", selectedSciInd, textPrimary),
             Triple("⛔ موانع الاستخدام", selectedSciContra, dangerColor),
             Triple("⚠️ التداخلات الدوائية", selectedSciInter, textSecondary)
-        )) {
-            banner.addView(TextView(this).apply {
-                text = "$label: ${valText.ifBlank { "غير محدد" }}"
-                textSize = 13f
-                setTextColor(colHex)
-            })
-        }
+        )) banner.addView(TextView(this).apply { text = "$label: ${valText.ifBlank { "غير محدد" }}"; textSize = 13f; setTextColor(colHex) })
+
         banner.addView(Button(this).apply {
-            text = "+ إضافة بديل تجاري بصورة"
-            textSize = 12f
-            setTextColor(Color.WHITE)
-            background = roundBg(accentColor, 14f)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = 10 }
+            text = "+ إضافة بديل تجاري بصورة"; textSize = 12f; setTextColor(Color.WHITE); background = roundBg(accentColor, 14f)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 10 }
             setOnClickListener { showAddBrandDialog() }
         })
         mainContainer.addView(banner)
     }
 
     private fun loadBrands(sciId: Long) {
-        val c = db.readableDatabase.rawQuery(
-            "SELECT id, name, strength, form, notes, image_path FROM brands WHERE sci_id=? ORDER BY name",
-            arrayOf(sciId.toString())
-        )
+        val c = db.readableDatabase.rawQuery("SELECT id, name, strength, form, notes, image_path FROM brands WHERE sci_id=? ORDER BY name", arrayOf(sciId.toString()))
         while (c.moveToNext()) {
-            val id = c.getLong(0)
-            val name = c.getString(1)
-            val str = c.getString(2) ?: ""
-            val form = c.getString(3) ?: ""
-            val notes = c.getString(4) ?: ""
-            val img = c.getString(5)
-            val card = makeCard(name, "$str $form • $notes".trim(), img) {
-                if (img != null && File(img).exists()) showImageEditorDialog(name, img) { refreshView() }
-            }
-            if (editMode) addDeleteButton(card) {
-                confirmDelete("حذف ($name)؟") {
-                    db.writableDatabase.delete("brands", "id=?", arrayOf(id.toString()))
-                    refreshView()
-                }
-            }
+            val id = c.getLong(0); val name = c.getString(1); val str = c.getString(2) ?: ""; val form = c.getString(3) ?: ""; val notes = c.getString(4) ?: ""; val img = c.getString(5)
+            val card = makeCard(name, "$str $form • $notes".trim(), img) { if (img != null && File(img).exists()) showImageEditorDialog(name, img) { refreshView() } }
+            if (editMode) addDeleteButton(card) { confirmDelete("حذف ($name)؟") { db.writableDatabase.delete("brands", "id=?", arrayOf(id.toString())); refreshView() } }
             mainContainer.addView(card)
         }
         c.close()
     }
 
     private fun showSearchResults(query: String) {
-        entryPanel.visibility = View.GONE
-        backBtn.visibility = View.VISIBLE
-        headerTitle.text = "نتائج البحث"
-        mainContainer.removeAllViews()
+        entryPanel.visibility = View.GONE; backBtn.visibility = View.VISIBLE; headerTitle.text = "نتائج البحث"; mainContainer.removeAllViews()
         val like = "%$query%"
         val c = db.readableDatabase.rawQuery("""
             SELECT s.id, s.name, s.generation, s.brands_summary, s.image_path, c.id, c.name
@@ -1039,53 +909,30 @@ class MainActivity : Activity() {
         """, arrayOf(like, like, like, like, like, like, like, like, like))
         if (c.count == 0) addEmptyHint("لا توجد نتائج لـ \"$query\"")
         while (c.moveToNext()) {
-            val id = c.getLong(0)
-            val name = c.getString(1)
-            val gen = c.getString(2) ?: ""
-            val sum = c.getString(3) ?: ""
-            val img = c.getString(4)
-            val catId = c.getLong(5)
-            val catName = c.getString(6)
+            val id = c.getLong(0); val name = c.getString(1); val gen = c.getString(2) ?: ""; val sum = c.getString(3) ?: ""; val img = c.getString(4); val catId = c.getLong(5); val catName = c.getString(6)
             mainContainer.addView(makeCard(name, "$catName ← $gen" + if (sum.isNotBlank()) " • $sum" else "", img) {
-                searchBar.setText("")
-                openScientificDetail(catId, catName, gen, id, name)
+                searchBar.setText(""); openScientificDetail(catId, catName, gen, id, name)
             })
         }
         c.close()
     }
 
     private fun showAddBrandDialog() {
-        imageTargetIsScientific = false
-        tempBrandImgPath = null
+        imageTargetIsScientific = false; tempBrandImgPath = null
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(28, 18, 28, 12) }
-        val nameEt = EditText(this).apply { hint = "الاسم التجاري" }
-        val strEt = EditText(this).apply { hint = "التركيز" }
-        val formEt = EditText(this).apply { hint = "الشكل الدوائي" }
-        val imgView = ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(220, 180).apply { gravity = Gravity.CENTER }
-            setBackgroundColor(imgBgColor)
-        }
+        val nameEt = EditText(this).apply { hint = "الاسم التجاري" }; val strEt = EditText(this).apply { hint = "التركيز" }; val formEt = EditText(this).apply { hint = "الشكل الدوائي" }
+        val imgView = ImageView(this).apply { layoutParams = LinearLayout.LayoutParams(220, 180).apply { gravity = Gravity.CENTER }; setBackgroundColor(imgBgColor) }
         tempBrandImgView = imgView
-        box.addView(nameEt)
-        box.addView(strEt)
-        box.addView(formEt)
-        box.addView(Button(this).apply {
-            text = "🖼️ اختيار صورة"
-            setOnClickListener {
-                startActivityForResult(Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI), REQ_PICK_IMAGE)
-            }
-        })
+        box.addView(nameEt); box.addView(strEt); box.addView(formEt)
+        box.addView(Button(this).apply { text = "🖼️ اختيار صورة"; setOnClickListener { startActivityForResult(Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI), REQ_PICK_IMAGE) } })
         box.addView(imgView)
         AlertDialog.Builder(this).setTitle("إضافة بديل تجاري").setView(box)
             .setPositiveButton("حفظ") { _, _ ->
                 val bName = nameEt.text.toString().trim()
                 if (bName.isEmpty()) return@setPositiveButton
                 db.writableDatabase.insert("brands", null, ContentValues().apply {
-                    put("sci_id", selectedSciId)
-                    put("name", bName)
-                    put("strength", strEt.text.toString().trim())
-                    put("form", formEt.text.toString().trim())
-                    put("image_path", tempBrandImgPath)
+                    put("sci_id", selectedSciId); put("name", bName); put("strength", strEt.text.toString().trim())
+                    put("form", formEt.text.toString().trim()); put("image_path", tempBrandImgPath)
                 })
                 refreshView()
             }.setNegativeButton("إلغاء", null).show()
@@ -1094,43 +941,28 @@ class MainActivity : Activity() {
     private fun showImageEditorDialog(title: String, path: String, onSaved: () -> Unit) {
         var bmp = BitmapFactory.decodeFile(path) ?: return
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 16, 20, 10) }
-        val iv = ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 520)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            setImageBitmap(bmp)
-        }
+        val iv = ImageView(this).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 520); scaleType = ImageView.ScaleType.FIT_CENTER; setImageBitmap(bmp) }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         row.addView(Button(this).apply { text = "↻ 90°"; setOnClickListener { bmp = transform(bmp, 90f); iv.setImageBitmap(bmp) } })
         row.addView(Button(this).apply { text = "⇄ قلب"; setOnClickListener { bmp = transform(bmp, 0f, true); iv.setImageBitmap(bmp) } })
-        row.addView(Button(this).apply {
-            text = "🔍 قراءة الصورة"
-            setOnClickListener { recognizeTextFromImageOnline(File(path)) { showRecognizedNameDialog(it) } }
-        })
+        row.addView(Button(this).apply { text = "🔍 قراءة الصورة"; setOnClickListener { recognizeTextFromImageOnline(File(path)) { showRecognizedNameDialog(it) } } })
         row.addView(Button(this).apply {
             text = "📤"
             setOnClickListener {
                 val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", File(path))
                 startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                    type = "image/jpeg"
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    type = "image/jpeg"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }, "مشاركة"))
             }
         })
-        box.addView(iv)
-        box.addView(row)
+        box.addView(iv); box.addView(row)
         AlertDialog.Builder(this).setTitle(title).setView(box)
-            .setPositiveButton("حفظ") { _, _ ->
-                FileOutputStream(File(path)).use { bmp.compress(Bitmap.CompressFormat.JPEG, 80, it) }
-                onSaved()
-            }.setNegativeButton("إغلاق", null).show()
+            .setPositiveButton("حفظ") { _, _ -> FileOutputStream(File(path)).use { bmp.compress(Bitmap.CompressFormat.JPEG, 80, it) }; onSaved() }
+            .setNegativeButton("إغلاق", null).show()
     }
 
     private fun transform(src: Bitmap, deg: Float, flipX: Boolean = false): Bitmap =
-        Bitmap.createBitmap(src, 0, 0, src.width, src.height, Matrix().apply {
-            if (deg != 0f) postRotate(deg)
-            if (flipX) postScale(-1f, 1f)
-        }, true)
+        Bitmap.createBitmap(src, 0, 0, src.width, src.height, Matrix().apply { if (deg != 0f) postRotate(deg); if (flipX) postScale(-1f, 1f) }, true)
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
@@ -1146,13 +978,9 @@ class MainActivity : Activity() {
                     val file = File(filesDir, "med_${System.currentTimeMillis()}.jpg")
                     FileOutputStream(file).use { out -> it.compress(Bitmap.CompressFormat.JPEG, 80, out) }
                     if (imageTargetIsScientific) {
-                        currentEntryImgPath = file.absolutePath
-                        sciPreview.setImageBitmap(it)
+                        currentEntryImgPath = file.absolutePath; sciPreview.setImageBitmap(it)
                         recognizeTextFromImageOnline(file) { detected -> showRecognizedNameDialog(detected) }
-                    } else {
-                        tempBrandImgPath = file.absolutePath
-                        tempBrandImgView?.setImageBitmap(it)
-                    }
+                    } else { tempBrandImgPath = file.absolutePath; tempBrandImgView?.setImageBitmap(it) }
                 }
             }
         }
@@ -1162,173 +990,103 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle("النسخ الاحتياطي والاستيراد")
             .setItems(arrayOf("تصدير JSON إلى Downloads", "استيراد JSON")) { _, which ->
                 if (which == 0) exportBackupToDownloads()
-                else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "*/*"
-                }, REQ_IMPORT_JSON)
+                else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }, REQ_IMPORT_JSON)
             }.show()
     }
 
     private fun exportBackupToDownloads() {
         try {
-            val root = JSONObject()
-            val cats = JSONArray()
+            val root = JSONObject(); val cats = JSONArray()
             val c1 = db.readableDatabase.rawQuery("SELECT id, name FROM categories", null)
             while (c1.moveToNext()) {
-                val catObj = JSONObject().put("name", c1.getString(1))
-                val scis = JSONArray()
+                val catObj = JSONObject().put("name", c1.getString(1)); val scis = JSONArray()
                 val c2 = db.readableDatabase.rawQuery(
                     "SELECT name, family, drug_group, generation, classification, brands_summary, description, indications, mechanism, contraindications, interactions FROM scientific_names WHERE category_id=?",
                     arrayOf(c1.getLong(0).toString())
                 )
                 while (c2.moveToNext()) {
-                    scis.put(JSONObject()
-                        .put("name", c2.getString(0))
-                        .put("family", c2.getString(1) ?: "")
-                        .put("drug_group", c2.getString(2) ?: "")
-                        .put("generation", c2.getString(3) ?: "")
-                        .put("classification", c2.getString(4) ?: "")
-                        .put("brands_summary", c2.getString(5) ?: "")
-                        .put("description", c2.getString(6) ?: "")
-                        .put("indications", c2.getString(7) ?: "")
-                        .put("mechanism", c2.getString(8) ?: "")
-                        .put("contraindications", c2.getString(9) ?: "")
-                        .put("interactions", c2.getString(10) ?: ""))
+                    scis.put(JSONObject().put("name", c2.getString(0)).put("family", c2.getString(1) ?: "").put("drug_group", c2.getString(2) ?: "")
+                        .put("generation", c2.getString(3) ?: "").put("classification", c2.getString(4) ?: "").put("brands_summary", c2.getString(5) ?: "")
+                        .put("description", c2.getString(6) ?: "").put("indications", c2.getString(7) ?: "").put("mechanism", c2.getString(8) ?: "")
+                        .put("contraindications", c2.getString(9) ?: "").put("interactions", c2.getString(10) ?: ""))
                 }
-                c2.close()
-                cats.put(catObj.put("scientific_names", scis))
+                c2.close(); cats.put(catObj.put("scientific_names", scis))
             }
             c1.close()
-            val file = File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                "med_backup_${SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())}.json"
-            )
-            file.writeText(root.put("categories", cats).toString(2))
-            toast("تم الحفظ: ${file.name}")
-        } catch (e: Exception) {
-            toast("فشل التصدير: ${e.message}")
-        }
+            val file = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "med_backup_${SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())}.json")
+            file.writeText(root.put("categories", cats).toString(2)); toast("تم الحفظ: ${file.name}")
+        } catch (e: Exception) { toast("فشل التصدير: ${e.message}") }
     }
 
     private fun importCatalogFromUri(uri: Uri) {
         try {
-            val cats = JSONObject(contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: return)
-                .optJSONArray("categories") ?: return
-            val wdb = db.writableDatabase
-            wdb.beginTransaction()
+            val cats = JSONObject(contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: return).optJSONArray("categories") ?: return
+            val wdb = db.writableDatabase; wdb.beginTransaction()
             try {
                 for (i in 0 until cats.length()) {
-                    val catObj = cats.getJSONObject(i)
-                    val catName = catObj.optString("name", "").trim()
+                    val catObj = cats.getJSONObject(i); val catName = catObj.optString("name", "").trim()
                     if (catName.isEmpty()) continue
                     var catId = findIdByName(wdb, "categories", catName)
                     if (catId == -1L) catId = wdb.insert("categories", null, ContentValues().apply { put("name", catName) })
                     val scis = catObj.optJSONArray("scientific_names") ?: continue
                     for (j in 0 until scis.length()) {
-                        val s = scis.getJSONObject(j)
-                        val sName = s.optString("name", "").trim()
+                        val s = scis.getJSONObject(j); val sName = s.optString("name", "").trim()
                         if (sName.isEmpty() || findIdByName(wdb, "scientific_names", sName) != -1L) continue
                         wdb.insert("scientific_names", null, ContentValues().apply {
-                            put("category_id", catId)
-                            put("name", sName)
-                            put("family", s.optString("family", catName))
-                            put("drug_group", s.optString("drug_group", ""))
-                            put("generation", s.optString("generation", "عام / غير محدد"))
-                            put("classification", s.optString("classification", ""))
-                            put("brands_summary", s.optString("brands_summary", ""))
-                            put("description", s.optString("description", ""))
-                            put("indications", s.optString("indications", ""))
-                            put("mechanism", s.optString("mechanism", ""))
-                            put("contraindications", s.optString("contraindications", ""))
+                            put("category_id", catId); put("name", sName); put("family", s.optString("family", catName))
+                            put("drug_group", s.optString("drug_group", "")); put("generation", s.optString("generation", "عام / غير محدد"))
+                            put("classification", s.optString("classification", "")); put("brands_summary", s.optString("brands_summary", ""))
+                            put("description", s.optString("description", "")); put("indications", s.optString("indications", ""))
+                            put("mechanism", s.optString("mechanism", "")); put("contraindications", s.optString("contraindications", ""))
                             put("interactions", s.optString("interactions", ""))
                         })
                     }
                 }
                 wdb.setTransactionSuccessful()
-            } finally {
-                wdb.endTransaction()
-            }
-            toast("تم الاستيراد بنجاح")
-            currentLevel = 1
-            refreshView()
-        } catch (_: Exception) {
-            toast("فشل الاستيراد")
-        }
+            } finally { wdb.endTransaction() }
+            toast("تم الاستيراد بنجاح"); currentLevel = 1; refreshView()
+        } catch (_: Exception) { toast("فشل الاستيراد") }
     }
 
     private fun findIdByName(db: SQLiteDatabase, table: String, name: String): Long =
-        db.rawQuery("SELECT id FROM $table WHERE LOWER(name)=LOWER(?) LIMIT 1", arrayOf(name))
-            .use { if (it.moveToFirst()) it.getLong(0) else -1L }
+        db.rawQuery("SELECT id FROM $table WHERE LOWER(name)=LOWER(?) LIMIT 1", arrayOf(name)).use { if (it.moveToFirst()) it.getLong(0) else -1L }
 
     private fun getScientificRow(db: SQLiteDatabase, id: Long): SciInfoRow =
-        db.rawQuery(
-            "SELECT family, drug_group, generation, classification, brands_summary, description, indications, mechanism, contraindications, interactions, image_path FROM scientific_names WHERE id=? LIMIT 1",
-            arrayOf(id.toString())
-        ).use {
-            if (it.moveToFirst()) SciInfoRow(
-                it.getString(0) ?: "", it.getString(1) ?: "", it.getString(2) ?: "",
-                it.getString(3) ?: "", it.getString(4) ?: "", it.getString(5) ?: "",
-                it.getString(6) ?: "", it.getString(7) ?: "", it.getString(8) ?: "",
-                it.getString(9) ?: "", it.getString(10)
-            ) else SciInfoRow("", "", "", "", "", "", "", "", "", "", null)
+        db.rawQuery("SELECT family, drug_group, generation, classification, brands_summary, description, indications, mechanism, contraindications, interactions, image_path FROM scientific_names WHERE id=? LIMIT 1", arrayOf(id.toString())).use {
+            if (it.moveToFirst()) SciInfoRow(it.getString(0) ?: "", it.getString(1) ?: "", it.getString(2) ?: "", it.getString(3) ?: "", it.getString(4) ?: "", it.getString(5) ?: "", it.getString(6) ?: "", it.getString(7) ?: "", it.getString(8) ?: "", it.getString(9) ?: "", it.getString(10))
+            else SciInfoRow("", "", "", "", "", "", "", "", "", "", null)
         }
 
     private fun makeCard(title: String, subtitle: String, imgPath: String?, onClick: () -> Unit): LinearLayout {
         val card = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = roundBg(cardColor, 20f)
-            setPadding(20, 16, 20, 16)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 10 }
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = roundBg(cardColor, 20f); setPadding(20, 16, 20, 16)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 10 }
             setOnClickListener { onClick() }
         }
         if (imgPath != null) {
             card.addView(ImageView(this).apply {
-                layoutParams = LinearLayout.LayoutParams(105, 105).apply { marginEnd = 14 }
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                background = roundBg(imgBgColor, 12f)
+                layoutParams = LinearLayout.LayoutParams(105, 105).apply { marginEnd = 14 }; scaleType = ImageView.ScaleType.CENTER_CROP; background = roundBg(imgBgColor, 12f)
                 if (File(imgPath).exists()) setImageBitmap(BitmapFactory.decodeFile(imgPath))
             })
         }
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
         col.addView(TextView(this).apply { text = title; textSize = 16f; typeface = Typeface.DEFAULT_BOLD; setTextColor(textPrimary) })
         col.addView(TextView(this).apply { text = subtitle; textSize = 13f; setTextColor(textSecondary) })
-        card.addView(col)
-        return card
+        card.addView(col); return card
     }
 
     private fun addDeleteButton(card: LinearLayout, onDelete: () -> Unit) {
-        card.addView(Button(this).apply {
-            text = "حذف"
-            textSize = 12f
-            setTextColor(Color.WHITE)
-            background = roundBg(dangerColor, 14f)
-            setOnClickListener { onDelete() }
-        })
+        card.addView(Button(this).apply { text = "حذف"; textSize = 12f; setTextColor(Color.WHITE); background = roundBg(dangerColor, 14f); setOnClickListener { onDelete() } })
     }
 
     private fun addEmptyHint(msg: String) {
-        mainContainer.addView(TextView(this).apply {
-            text = msg
-            setTextColor(textSecondary)
-            textSize = 14f
-            gravity = Gravity.CENTER
-            setPadding(20, 40, 20, 20)
-        })
+        mainContainer.addView(TextView(this).apply { text = msg; setTextColor(textSecondary); textSize = 14f; gravity = Gravity.CENTER; setPadding(20, 40, 20, 20) })
     }
 
     private fun confirmDelete(msg: String, onYes: () -> Unit) {
-        AlertDialog.Builder(this).setTitle("تأكيد الحذف").setMessage(msg)
-            .setPositiveButton("نعم") { _, _ -> onYes() }.setNegativeButton("إلغاء", null).show()
+        AlertDialog.Builder(this).setTitle("تأكيد الحذف").setMessage(msg).setPositiveButton("نعم") { _, _ -> onYes() }.setNegativeButton("إلغاء", null).show()
     }
 
-    private fun roundBg(color: Int, radius: Float): GradientDrawable =
-        GradientDrawable().apply { setColor(color); cornerRadius = radius }
-
+    private fun roundBg(color: Int, radius: Float): GradientDrawable = GradientDrawable().apply { setColor(color); cornerRadius = radius }
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 }

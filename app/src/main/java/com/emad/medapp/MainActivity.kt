@@ -406,6 +406,13 @@ class MainActivity : Activity() {
 
         setContentView(rootLayout)
         applyTheme()
+        handleIncomingSharedImage(intent)
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingSharedImage(intent)
     }
 
     private fun buildEntryPanel(): LinearLayout {
@@ -554,6 +561,112 @@ class MainActivity : Activity() {
 
     override fun onBackPressed() {
         if (currentLevel > 0 || searchBar.text?.toString()?.trim()?.isNotEmpty() == true) goBack() else super.onBackPressed()
+    }
+
+    // ==================== إعادة الصنف للتعديل + استقبال صور المشاركة ====================
+    private fun editCurrentScientificInEntryPanel() {
+        val row = getScientificRow(db.readableDatabase, selectedSciId)
+        sciNameInput.setText(selectedSciName)
+        familyInput.setText(row.family.ifBlank { selectedCatName })
+        groupInput.setText(row.drugGroup)
+        genInput.setText(row.generation)
+        classInput.setText(row.classification)
+        brandsInput.setText(row.brandsSummary)
+        descInput.setText(row.description)
+        indInput.setText(row.indications)
+        mechInput.setText(row.mechanism)
+        contraInput.setText(row.contraindications)
+        interInput.setText(row.interactions)
+        currentEntryImgPath = row.imagePath
+        if (row.imagePath != null && File(row.imagePath).exists()) {
+            sciPreview.setImageBitmap(BitmapFactory.decodeFile(row.imagePath))
+        } else {
+            sciPreview.setImageDrawable(null)
+        }
+        searchBar.setText("")
+        currentLevel = 0
+        refreshView()
+        toast("تم نقل بيانات ($selectedSciName) للتعديل")
+    }
+
+    private fun handleIncomingSharedImage(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND) return
+        val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) ?: return
+        val file = File(filesDir, "shared_brand_${System.currentTimeMillis()}.jpg")
+        val ok = try {
+            contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(file).use { out -> input.copyTo(out) }
+            }
+            file.exists() && file.length() > 0L
+        } catch (_: Exception) { false }
+        if (!ok) { toast("تعذر قراءة الصورة المشاركة"); return }
+
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(28, 18, 28, 12) }
+        val sciEt = EditText(this).apply { hint = "الاسم العلمي (مثال: تازوباكتام)" }
+        val brandEt = EditText(this).apply { hint = "الاسم التجاري (اختياري)" }
+        val strEt = EditText(this).apply { hint = "التركيز / الشكل (اختياري)" }
+        val iv = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(240, 180).apply { gravity = Gravity.CENTER; topMargin = 10 }
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageBitmap(BitmapFactory.decodeFile(file.absolutePath))
+        }
+        box.addView(sciEt); box.addView(brandEt); box.addView(strEt); box.addView(iv)
+
+        AlertDialog.Builder(this)
+            .setTitle("حفظ صورة بديل تجاري حسب الاسم العلمي")
+            .setView(box)
+            .setPositiveButton("حفظ في مكانه") { _, _ ->
+                val sciName = sciEt.text.toString().trim()
+                if (sciName.isEmpty()) { toast("اكتب الاسم العلمي أولاً"); return@setPositiveButton }
+                val brandName = brandEt.text.toString().trim().ifBlank { "بديل تجاري" }
+                val strength = strEt.text.toString().trim()
+
+                val wdb = db.writableDatabase
+                var sciId = findIdByName(wdb, "scientific_names", sciName)
+                var catId: Long
+                var catName = "أصناف متنوعة"
+                var genName = "عام / غير محدد"
+
+                if (sciId == -1L) {
+                    catId = findIdByName(wdb, "categories", catName)
+                    if (catId == -1L) catId = wdb.insert("categories", null, ContentValues().apply { put("name", catName) })
+                    sciId = wdb.insert("scientific_names", null, ContentValues().apply {
+                        put("category_id", catId)
+                        put("name", sciName)
+                        put("family", catName)
+                        put("generation", genName)
+                        put("brands_summary", brandName)
+                    })
+                } else {
+                    val c = wdb.rawQuery(
+                        "SELECT s.category_id, c.name, COALESCE(NULLIF(s.generation,''),'عام / غير محدد'), COALESCE(s.brands_summary,'') FROM scientific_names s JOIN categories c ON s.category_id=c.id WHERE s.id=?",
+                        arrayOf(sciId.toString())
+                    )
+                    catId = -1L
+                    var oldSum = ""
+                    if (c.moveToFirst()) {
+                        catId = c.getLong(0); catName = c.getString(1); genName = c.getString(2); oldSum = c.getString(3)
+                    }
+                    c.close()
+                    if (catId == -1L) {
+                        catId = findIdByName(wdb, "categories", catName)
+                        if (catId == -1L) catId = wdb.insert("categories", null, ContentValues().apply { put("name", catName) })
+                    }
+                    val newSum = if (oldSum.isBlank()) brandName else if (oldSum.contains(brandName, true)) oldSum else "$oldSum، $brandName"
+                    wdb.update("scientific_names", ContentValues().apply { put("brands_summary", newSum) }, "id=?", arrayOf(sciId.toString()))
+                }
+
+                wdb.insert("brands", null, ContentValues().apply {
+                    put("sci_id", sciId)
+                    put("name", brandName)
+                    put("strength", strength)
+                    put("image_path", file.absolutePath)
+                })
+                openScientificDetail(catId, catName, genName, sciId, sciName)
+                toast("تم حفظ الصورة تحت: $sciName ← $brandName")
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
     }
 
     // ==================== OCR ذكي + ترجمة عربية شاملة + openFDA ====================
@@ -880,8 +993,13 @@ class MainActivity : Activity() {
         )) banner.addView(TextView(this).apply { text = "$label: ${valText.ifBlank { "غير محدد" }}"; textSize = 13f; setTextColor(colHex) })
 
         banner.addView(Button(this).apply {
-            text = "+ إضافة بديل تجاري بصورة"; textSize = 12f; setTextColor(Color.WHITE); background = roundBg(accentColor, 14f)
+            text = "✏️ تعديل الصنف"; textSize = 12f; setTextColor(Color.WHITE); background = roundBg(Color.parseColor("#455A64"), 14f)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 10 }
+            setOnClickListener { editCurrentScientificInEntryPanel() }
+        })
+        banner.addView(Button(this).apply {
+            text = "+ إضافة بديل تجاري بصورة"; textSize = 12f; setTextColor(Color.WHITE); background = roundBg(accentColor, 14f)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 8 }
             setOnClickListener { showAddBrandDialog() }
         })
         mainContainer.addView(banner)

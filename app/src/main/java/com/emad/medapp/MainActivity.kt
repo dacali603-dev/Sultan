@@ -442,7 +442,7 @@ class MainActivity : Activity() {
         groupInput = EditText(this).apply { hint = "المجموعة (مثال: البنسلينات الأمينية)"; setPadding(14, 12, 14, 12) }
         genInput = EditText(this).apply { hint = "الجيل (مثال: الجيل المطوّر / الجيل 3)"; setPadding(14, 12, 14, 12) }
         classInput = EditText(this).apply { hint = "مسار التصنيف الكامل"; setPadding(14, 12, 14, 12) }
-        brandsInput = EditText(this).apply { hint = "الأسماء التجارية (مثال: أوجمنتين، جلوكوفاج)"; setPadding(14, 12, 14, 12) }
+        brandsInput = EditText(this).apply { hint = "الأسماء التجارية (تُضاف وتُدمج دون استبدال)"; setPadding(14, 12, 14, 12) }
         descInput = EditText(this).apply { hint = "الوصف العام للصنف"; setPadding(14, 12, 14, 12) }
         indInput = EditText(this).apply { hint = "دواعي الاستخدام"; setPadding(14, 12, 14, 12) }
         mechInput = EditText(this).apply { hint = "آلية العمل (كيف يشتغل الدواء)"; setPadding(14, 12, 14, 12) }
@@ -563,6 +563,69 @@ class MainActivity : Activity() {
         if (currentLevel > 0 || searchBar.text?.toString()?.trim()?.isNotEmpty() == true) goBack() else super.onBackPressed()
     }
 
+    // ==================== إدارة الأسماء التجارية دون استبدال ====================
+    private fun splitBrandNames(raw: String): List<String> =
+        raw.split(Regex("[,،؛\\n]+"))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+
+    private fun ensureBrandRecord(wdb: SQLiteDatabase, sciId: Long, brandName: String, strength: String = "", form: String = "", notes: String = "", imagePath: String? = null) {
+        val cleanName = brandName.trim()
+        if (cleanName.isEmpty()) return
+        val exists = wdb.rawQuery(
+            "SELECT id, image_path FROM brands WHERE sci_id=? AND LOWER(name)=LOWER(?) LIMIT 1",
+            arrayOf(sciId.toString(), cleanName)
+        ).use { cursor ->
+            if (cursor.moveToFirst()) {
+                val id = cursor.getLong(0)
+                val oldImg = cursor.getString(1)
+                if (imagePath != null && oldImg.isNullOrBlank()) {
+                    wdb.update("brands", ContentValues().apply { put("image_path", imagePath) }, "id=?", arrayOf(id.toString()))
+                }
+                true
+            } else false
+        }
+        if (!exists) {
+            wdb.insert("brands", null, ContentValues().apply {
+                put("sci_id", sciId)
+                put("name", cleanName)
+                put("strength", strength)
+                put("form", form)
+                put("notes", notes)
+                put("image_path", imagePath)
+            })
+        }
+    }
+
+    private fun syncBrandsSummary(wdb: SQLiteDatabase, sciId: Long, extraSummary: String = ""): String {
+        val ordered = LinkedHashSet<String>()
+        val existingSummary = wdb.rawQuery(
+            "SELECT COALESCE(brands_summary, '') FROM scientific_names WHERE id=? LIMIT 1",
+            arrayOf(sciId.toString())
+        ).use { if (it.moveToFirst()) it.getString(0) else "" }
+        splitBrandNames(existingSummary).forEach { ordered.add(it) }
+
+        val brandCursor = wdb.rawQuery(
+            "SELECT name FROM brands WHERE sci_id=? ORDER BY id ASC",
+            arrayOf(sciId.toString())
+        )
+        while (brandCursor.moveToNext()) {
+            val b = brandCursor.getString(0)?.trim().orEmpty()
+            if (b.isNotEmpty()) ordered.add(b)
+        }
+        brandCursor.close()
+
+        splitBrandNames(extraSummary).forEach { ordered.add(it) }
+        val merged = ordered.joinToString("، ")
+        wdb.update(
+            "scientific_names",
+            ContentValues().apply { put("brands_summary", merged) },
+            "id=?",
+            arrayOf(sciId.toString())
+        )
+        return merged
+    }
+
     // ==================== إعادة الصنف للتعديل + استقبال صور المشاركة ====================
     private fun editCurrentScientificInEntryPanel() {
         val row = getScientificRow(db.readableDatabase, selectedSciId)
@@ -602,8 +665,8 @@ class MainActivity : Activity() {
         if (!ok) { toast("تعذر قراءة الصورة المشاركة"); return }
 
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(28, 18, 28, 12) }
-        val sciEt = EditText(this).apply { hint = "الاسم العلمي (مثال: تازوباكتام)" }
-        val brandEt = EditText(this).apply { hint = "الاسم التجاري (اختياري)" }
+        val sciEt = EditText(this).apply { hint = "الاسم العلمي (مثال: كولونازيبام)" }
+        val brandEt = EditText(this).apply { hint = "الاسم التجاري الجديد (مثال: ريفوتريل)" }
         val strEt = EditText(this).apply { hint = "التركيز / الشكل (اختياري)" }
         val iv = ImageView(this).apply {
             layoutParams = LinearLayout.LayoutParams(240, 180).apply { gravity = Gravity.CENTER; topMargin = 10 }
@@ -628,42 +691,40 @@ class MainActivity : Activity() {
                 var genName = "عام / غير محدد"
 
                 if (sciId == -1L) {
+                    val profile = matchTreeProfile(sciName, null)
+                    catName = profile.categoryName
+                    genName = profile.generationName
                     catId = findIdByName(wdb, "categories", catName)
                     if (catId == -1L) catId = wdb.insert("categories", null, ContentValues().apply { put("name", catName) })
                     sciId = wdb.insert("scientific_names", null, ContentValues().apply {
                         put("category_id", catId)
                         put("name", sciName)
-                        put("family", catName)
+                        put("family", profile.familyName)
+                        put("drug_group", profile.groupName)
                         put("generation", genName)
+                        put("classification", profile.classificationText)
                         put("brands_summary", brandName)
                     })
                 } else {
                     val c = wdb.rawQuery(
-                        "SELECT s.category_id, c.name, COALESCE(NULLIF(s.generation,''),'عام / غير محدد'), COALESCE(s.brands_summary,'') FROM scientific_names s JOIN categories c ON s.category_id=c.id WHERE s.id=?",
+                        "SELECT s.category_id, c.name, COALESCE(NULLIF(s.generation,''),'عام / غير محدد') FROM scientific_names s JOIN categories c ON s.category_id=c.id WHERE s.id=?",
                         arrayOf(sciId.toString())
                     )
                     catId = -1L
-                    var oldSum = ""
                     if (c.moveToFirst()) {
-                        catId = c.getLong(0); catName = c.getString(1); genName = c.getString(2); oldSum = c.getString(3)
+                        catId = c.getLong(0); catName = c.getString(1); genName = c.getString(2)
                     }
                     c.close()
                     if (catId == -1L) {
                         catId = findIdByName(wdb, "categories", catName)
                         if (catId == -1L) catId = wdb.insert("categories", null, ContentValues().apply { put("name", catName) })
                     }
-                    val newSum = if (oldSum.isBlank()) brandName else if (oldSum.contains(brandName, true)) oldSum else "$oldSum، $brandName"
-                    wdb.update("scientific_names", ContentValues().apply { put("brands_summary", newSum) }, "id=?", arrayOf(sciId.toString()))
                 }
 
-                wdb.insert("brands", null, ContentValues().apply {
-                    put("sci_id", sciId)
-                    put("name", brandName)
-                    put("strength", strength)
-                    put("image_path", file.absolutePath)
-                })
+                ensureBrandRecord(wdb, sciId, brandName, strength = strength, imagePath = file.absolutePath)
+                syncBrandsSummary(wdb, sciId, brandName)
                 openScientificDetail(catId, catName, genName, sciId, sciName)
-                toast("تم حفظ الصورة تحت: $sciName ← $brandName")
+                toast("تم حفظ البديل تحت: $sciName ← $brandName")
             }
             .setNegativeButton("إلغاء", null)
             .show()
@@ -899,21 +960,37 @@ class MainActivity : Activity() {
         val groupName = groupInput.text.toString().trim().ifBlank { profile.groupName }
         val genName = genInput.text.toString().trim().ifBlank { profile.generationName }
         val classText = classInput.text.toString().trim().ifBlank { "$catName ← $groupName ← $genName" }
+        val rawBrands = brandsInput.text.toString().trim()
 
         val wdb = db.writableDatabase
         var catId = findIdByName(wdb, "categories", catName)
         if (catId == -1L) catId = wdb.insert("categories", null, ContentValues().apply { put("name", catName) })
 
-        val cv = ContentValues().apply {
-            put("category_id", catId); put("name", name); put("family", catName); put("drug_group", groupName)
-            put("generation", genName); put("classification", classText); put("brands_summary", brandsInput.text.toString().trim())
-            put("description", descInput.text.toString().trim()); put("indications", indInput.text.toString().trim())
-            put("mechanism", mechInput.text.toString().trim()); put("contraindications", contraInput.text.toString().trim())
-            put("interactions", interInput.text.toString().trim()); put("image_path", currentEntryImgPath)
-        }
         val existingId = findIdByName(wdb, "scientific_names", name)
+        val existingRow = if (existingId != -1L) getScientificRow(wdb, existingId) else null
+
+        val cv = ContentValues().apply {
+            put("category_id", catId)
+            put("name", name)
+            put("family", catName)
+            put("drug_group", groupName)
+            put("generation", genName)
+            put("classification", classText)
+            put("brands_summary", existingRow?.brandsSummary ?: rawBrands)
+            put("description", descInput.text.toString().trim().ifBlank { existingRow?.description ?: "" })
+            put("indications", indInput.text.toString().trim().ifBlank { existingRow?.indications ?: "" })
+            put("mechanism", mechInput.text.toString().trim().ifBlank { existingRow?.mechanism ?: "" })
+            put("contraindications", contraInput.text.toString().trim().ifBlank { existingRow?.contraindications ?: "" })
+            put("interactions", interInput.text.toString().trim().ifBlank { existingRow?.interactions ?: "" })
+            put("image_path", currentEntryImgPath ?: existingRow?.imagePath)
+        }
         val sciId = if (existingId == -1L) wdb.insert("scientific_names", null, cv)
         else { wdb.update("scientific_names", cv, "id=?", arrayOf(existingId.toString())); existingId }
+
+        splitBrandNames(rawBrands).forEach { brand ->
+            ensureBrandRecord(wdb, sciId, brand)
+        }
+        syncBrandsSummary(wdb, sciId, rawBrands)
 
         for (et in listOf(
             sciNameInput, familyInput, groupInput, genInput, classInput,
@@ -1010,7 +1087,14 @@ class MainActivity : Activity() {
         while (c.moveToNext()) {
             val id = c.getLong(0); val name = c.getString(1); val str = c.getString(2) ?: ""; val form = c.getString(3) ?: ""; val notes = c.getString(4) ?: ""; val img = c.getString(5)
             val card = makeCard(name, "$str $form • $notes".trim(), img) { if (img != null && File(img).exists()) showImageEditorDialog(name, img) { refreshView() } }
-            if (editMode) addDeleteButton(card) { confirmDelete("حذف ($name)؟") { db.writableDatabase.delete("brands", "id=?", arrayOf(id.toString())); refreshView() } }
+            if (editMode) addDeleteButton(card) {
+                confirmDelete("حذف ($name)؟") {
+                    val wdb = db.writableDatabase
+                    wdb.delete("brands", "id=?", arrayOf(id.toString()))
+                    syncBrandsSummary(wdb, sciId)
+                    openScientificDetail(selectedCatId, selectedCatName, selectedGenName, sciId, selectedSciName)
+                }
+            }
             mainContainer.addView(card)
         }
         c.close()
@@ -1048,11 +1132,17 @@ class MainActivity : Activity() {
             .setPositiveButton("حفظ") { _, _ ->
                 val bName = nameEt.text.toString().trim()
                 if (bName.isEmpty()) return@setPositiveButton
-                db.writableDatabase.insert("brands", null, ContentValues().apply {
-                    put("sci_id", selectedSciId); put("name", bName); put("strength", strEt.text.toString().trim())
-                    put("form", formEt.text.toString().trim()); put("image_path", tempBrandImgPath)
-                })
-                refreshView()
+                val wdb = db.writableDatabase
+                ensureBrandRecord(
+                    wdb,
+                    selectedSciId,
+                    bName,
+                    strength = strEt.text.toString().trim(),
+                    form = formEt.text.toString().trim(),
+                    imagePath = tempBrandImgPath
+                )
+                syncBrandsSummary(wdb, selectedSciId, bName)
+                openScientificDetail(selectedCatId, selectedCatName, selectedGenName, selectedSciId, selectedSciName)
             }.setNegativeButton("إلغاء", null).show()
     }
 

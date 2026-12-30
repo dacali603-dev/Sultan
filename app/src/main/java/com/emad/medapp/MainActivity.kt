@@ -1058,12 +1058,29 @@ class MainActivity : Activity() {
 
     private fun showImageEditorDialog(title: String, path: String, onSaved: () -> Unit) {
         var bmp = BitmapFactory.decodeFile(path) ?: return
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 16, 20, 10) }
-        val iv = ImageView(this).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 520); scaleType = ImageView.ScaleType.FIT_CENTER; setImageBitmap(bmp) }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(16, 12, 16, 8)
+        }
+        val iv = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 980)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(Color.BLACK)
+            setImageBitmap(bmp)
+            setOnClickListener { showFullscreenImageDialog(title, bmp) }
+        }
+        val hintTv = TextView(this).apply {
+            text = "اضغط على الصورة لفتحها بملء الشاشة"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(textSecondary)
+            setPadding(0, 6, 0, 6)
+        }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        row.addView(Button(this).apply { text = "⛶ ملء"; setOnClickListener { showFullscreenImageDialog(title, bmp) } })
         row.addView(Button(this).apply { text = "↻ 90°"; setOnClickListener { bmp = transform(bmp, 90f); iv.setImageBitmap(bmp) } })
         row.addView(Button(this).apply { text = "⇄ قلب"; setOnClickListener { bmp = transform(bmp, 0f, true); iv.setImageBitmap(bmp) } })
-        row.addView(Button(this).apply { text = "🔍 قراءة الصورة"; setOnClickListener { recognizeTextFromImageOnline(File(path)) { showRecognizedNameDialog(it) } } })
+        row.addView(Button(this).apply { text = "🔍 قراءة"; setOnClickListener { recognizeTextFromImageOnline(File(path)) { showRecognizedNameDialog(it) } } })
         row.addView(Button(this).apply {
             text = "📤"
             setOnClickListener {
@@ -1073,10 +1090,45 @@ class MainActivity : Activity() {
                 }, "مشاركة"))
             }
         })
-        box.addView(iv); box.addView(row)
-        AlertDialog.Builder(this).setTitle(title).setView(box)
-            .setPositiveButton("حفظ") { _, _ -> FileOutputStream(File(path)).use { bmp.compress(Bitmap.CompressFormat.JPEG, 80, it) }; onSaved() }
-            .setNegativeButton("إغلاق", null).show()
+        box.addView(iv); box.addView(hintTv); box.addView(row)
+        val dialog = AlertDialog.Builder(this).setTitle(title).setView(box)
+            .setPositiveButton("حفظ") { _, _ -> FileOutputStream(File(path)).use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }; onSaved() }
+            .setNegativeButton("إغلاق", null).create()
+        dialog.show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.96).toInt(),
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+    }
+
+    private fun showFullscreenImageDialog(title: String, bmp: Bitmap) {
+        val container = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        val fullIv = ImageView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageBitmap(bmp)
+        }
+        var zoomed = false
+        fullIv.setOnClickListener {
+            zoomed = !zoomed
+            val scale = if (zoomed) 1.85f else 1f
+            fullIv.animate().scaleX(scale).scaleY(scale).setDuration(180).start()
+        }
+        val closeBtn = Button(this).apply {
+            text = "✕ إغلاق"
+            setTextColor(Color.WHITE)
+            background = roundBg(Color.parseColor("#88000000"), 14f)
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.END
+            ).apply { setMargins(24, 24, 24, 24) }
+        }
+        container.addView(fullIv); container.addView(closeBtn)
+        val fullDialog = AlertDialog.Builder(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+            .setView(container).create()
+        closeBtn.setOnClickListener { fullDialog.dismiss() }
+        fullDialog.show()
     }
 
     private fun transform(src: Bitmap, deg: Float, flipX: Boolean = false): Bitmap =

@@ -197,6 +197,7 @@ class MainActivity : Activity() {
 
     private var editMode = false
     private var isDarkMode = true
+    private var detailFontSp = 14f
 
     private val REQ_PICK_IMAGE = 101
     private val REQ_CAMERA = 102
@@ -225,8 +226,10 @@ class MainActivity : Activity() {
         "غليبنكلاميد" to "Glyburide", "غليبوريد" to "Glyburide",
         "جليبنكلاميد" to "Glyburide", "جليبورايد" to "Glyburide",
         "جليميبرايد" to "Glimepiride", "أتورفاستاتين" to "Atorvastatin",
-        "اتورفاستاتين" to "Atorvastatin", "لوسارتان" to "Losartan",
-        "أملوديبين" to "Amlodipine", "أسبرين" to "Aspirin",
+        "اتورفاستاتين" to "Atorvastatin", "روزوفاستاتين" to "Rosuvastatin",
+        "تيزانيدين" to "Tizanidine", "أتينولول" to "Atenolol", "اتينولول" to "Atenolol",
+        "كولونازيبام" to "Clonazepam", "كلونازيبام" to "Clonazepam",
+        "لوسارتان" to "Losartan", "أملوديبين" to "Amlodipine", "أسبرين" to "Aspirin",
         "كلوبيدوغريل" to "Clopidogrel", "ليفوثيروكسين" to "Levothyroxine",
         "سيتيريزين" to "Cetirizine", "لوراتادين" to "Loratadine",
         "بانتوبرازول" to "Pantoprazole"
@@ -236,10 +239,33 @@ class MainActivity : Activity() {
         "lipid", "lipids", "tablet", "tablets", "film", "coated", "capsule",
         "capsules", "mg", "ml", "mcg", "oral", "for", "the", "and", "with",
         "pack", "box", "strip", "pharma", "pharmaceutical", "pharmaceuticals",
-        "labs", "laboratories", "company", "co", "ltd"
+        "labs", "laboratories", "company", "co", "ltd",
+        "helloworld", "ocr", "space", "error", "parsed", "apikey"
     )
 
     private val treeProfiles = mapOf(
+        "rosuvastatin" to DrugTreeProfile(
+            categoryName = "القلب والأوعية",
+            familyName = "خافضات الدهون والكوليسترول",
+            groupName = "الستاتينات (Statins)",
+            generationName = "الجيل الحديث",
+            classificationText = "القلب والأوعية ← ستاتينات ← روزوفاستاتين",
+            descriptionHint = "خافض للكوليسترول والدهون الثلاثية من فئة الستاتينات لتقليل خطر أمراض القلب.",
+            mechanismHint = "يثبّط إنزيم HMG-CoA reductase في الكبد فيقلل تصنيع الكوليسترول ويزيد إزالة LDL من الدم.",
+            contraindicationsHint = "أمراض الكبد النشطة، الحمل والرضاعة، فرط التحسس للدواء.",
+            interactionsHint = "سيكلوسبورين، وارفارين، جمفيبروزيل، مضادات الحموضة المحتوية على الألمنيوم/المغنيسيوم."
+        ),
+        "tizanidine" to DrugTreeProfile(
+            categoryName = "الجهاز العصبي والألم",
+            familyName = "مرخيات العضلات المركزية",
+            groupName = "ناهضات مستقبلات ألفا-2",
+            generationName = "الجيل الحديث",
+            classificationText = "الجهاز العصبي ← مرخيات عضلات ← تيزانيدين",
+            descriptionHint = "مرخٍ للعضلات يعمل مركزياً لتخفيف التشنج العضلي.",
+            mechanismHint = "يحفّز مستقبلات ألفا-2 الأدرينالية في الحبل الشوكي فيقلل إطلاق النواقل المنبهة للتشنج.",
+            contraindicationsHint = "الاستخدام المتزامن مع فلوفوكسامين أو سيبروفلوكساسين، قصور كبدي واضح.",
+            interactionsHint = "مثبطات CYP1A2، خافضات الضغط، المهدئات والكحول."
+        ),
         "glyburide" to DrugTreeProfile(
             categoryName = "أدوية السكري والأيض",
             familyName = "خافضات السكر الفموية",
@@ -322,7 +348,9 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         db = MedDbHelper(this)
-        isDarkMode = getSharedPreferences("med_prefs", Context.MODE_PRIVATE).getBoolean("dark_mode", true)
+        val prefs = getSharedPreferences("med_prefs", Context.MODE_PRIVATE)
+        isDarkMode = prefs.getBoolean("dark_mode", true)
+        detailFontSp = prefs.getFloat("detail_font_sp", 14f)
 
         rootLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -367,7 +395,7 @@ class MainActivity : Activity() {
             text = "☀️"; textSize = 12f; minWidth = 0; minimumWidth = 0; setPadding(12, 8, 12, 8)
             setOnClickListener {
                 isDarkMode = !isDarkMode
-                getSharedPreferences("med_prefs", Context.MODE_PRIVATE).edit().putBoolean("dark_mode", isDarkMode).apply()
+                prefs.edit().putBoolean("dark_mode", isDarkMode).apply()
                 applyTheme()
             }
         }
@@ -565,9 +593,7 @@ class MainActivity : Activity() {
 
     // ==================== إدارة الأسماء التجارية دون استبدال ====================
     private fun splitBrandNames(raw: String): List<String> =
-        raw.split(Regex("[,،؛\\n]+"))
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
+        raw.split(Regex("[,،؛\\n]+")).map { it.trim() }.filter { it.isNotEmpty() }
 
     private fun ensureBrandRecord(wdb: SQLiteDatabase, sciId: Long, brandName: String, strength: String = "", form: String = "", notes: String = "", imagePath: String? = null) {
         val cleanName = brandName.trim()
@@ -577,8 +603,7 @@ class MainActivity : Activity() {
             arrayOf(sciId.toString(), cleanName)
         ).use { cursor ->
             if (cursor.moveToFirst()) {
-                val id = cursor.getLong(0)
-                val oldImg = cursor.getString(1)
+                val id = cursor.getLong(0); val oldImg = cursor.getString(1)
                 if (imagePath != null && oldImg.isNullOrBlank()) {
                     wdb.update("brands", ContentValues().apply { put("image_path", imagePath) }, "id=?", arrayOf(id.toString()))
                 }
@@ -587,42 +612,26 @@ class MainActivity : Activity() {
         }
         if (!exists) {
             wdb.insert("brands", null, ContentValues().apply {
-                put("sci_id", sciId)
-                put("name", cleanName)
-                put("strength", strength)
-                put("form", form)
-                put("notes", notes)
-                put("image_path", imagePath)
+                put("sci_id", sciId); put("name", cleanName); put("strength", strength)
+                put("form", form); put("notes", notes); put("image_path", imagePath)
             })
         }
     }
 
     private fun syncBrandsSummary(wdb: SQLiteDatabase, sciId: Long, extraSummary: String = ""): String {
         val ordered = LinkedHashSet<String>()
-        val existingSummary = wdb.rawQuery(
-            "SELECT COALESCE(brands_summary, '') FROM scientific_names WHERE id=? LIMIT 1",
-            arrayOf(sciId.toString())
-        ).use { if (it.moveToFirst()) it.getString(0) else "" }
+        val existingSummary = wdb.rawQuery("SELECT COALESCE(brands_summary, '') FROM scientific_names WHERE id=? LIMIT 1", arrayOf(sciId.toString()))
+            .use { if (it.moveToFirst()) it.getString(0) else "" }
         splitBrandNames(existingSummary).forEach { ordered.add(it) }
-
-        val brandCursor = wdb.rawQuery(
-            "SELECT name FROM brands WHERE sci_id=? ORDER BY id ASC",
-            arrayOf(sciId.toString())
-        )
+        val brandCursor = wdb.rawQuery("SELECT name FROM brands WHERE sci_id=? ORDER BY id ASC", arrayOf(sciId.toString()))
         while (brandCursor.moveToNext()) {
             val b = brandCursor.getString(0)?.trim().orEmpty()
             if (b.isNotEmpty()) ordered.add(b)
         }
         brandCursor.close()
-
         splitBrandNames(extraSummary).forEach { ordered.add(it) }
         val merged = ordered.joinToString("، ")
-        wdb.update(
-            "scientific_names",
-            ContentValues().apply { put("brands_summary", merged) },
-            "id=?",
-            arrayOf(sciId.toString())
-        )
+        wdb.update("scientific_names", ContentValues().apply { put("brands_summary", merged) }, "id=?", arrayOf(sciId.toString()))
         return merged
     }
 
@@ -631,24 +640,13 @@ class MainActivity : Activity() {
         val row = getScientificRow(db.readableDatabase, selectedSciId)
         sciNameInput.setText(selectedSciName)
         familyInput.setText(row.family.ifBlank { selectedCatName })
-        groupInput.setText(row.drugGroup)
-        genInput.setText(row.generation)
-        classInput.setText(row.classification)
-        brandsInput.setText(row.brandsSummary)
-        descInput.setText(row.description)
-        indInput.setText(row.indications)
-        mechInput.setText(row.mechanism)
-        contraInput.setText(row.contraindications)
-        interInput.setText(row.interactions)
+        groupInput.setText(row.drugGroup); genInput.setText(row.generation); classInput.setText(row.classification)
+        brandsInput.setText(row.brandsSummary); descInput.setText(row.description); indInput.setText(row.indications)
+        mechInput.setText(row.mechanism); contraInput.setText(row.contraindications); interInput.setText(row.interactions)
         currentEntryImgPath = row.imagePath
-        if (row.imagePath != null && File(row.imagePath).exists()) {
-            sciPreview.setImageBitmap(BitmapFactory.decodeFile(row.imagePath))
-        } else {
-            sciPreview.setImageDrawable(null)
-        }
-        searchBar.setText("")
-        currentLevel = 0
-        refreshView()
+        if (row.imagePath != null && File(row.imagePath).exists()) sciPreview.setImageBitmap(BitmapFactory.decodeFile(row.imagePath))
+        else sciPreview.setImageDrawable(null)
+        searchBar.setText(""); currentLevel = 0; refreshView()
         toast("تم نقل بيانات ($selectedSciName) للتعديل")
     }
 
@@ -657,9 +655,7 @@ class MainActivity : Activity() {
         val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) ?: return
         val file = File(filesDir, "shared_brand_${System.currentTimeMillis()}.jpg")
         val ok = try {
-            contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(file).use { out -> input.copyTo(out) }
-            }
+            contentResolver.openInputStream(uri)?.use { input -> FileOutputStream(file).use { out -> input.copyTo(out) } }
             file.exists() && file.length() > 0L
         } catch (_: Exception) { false }
         if (!ok) { toast("تعذر قراءة الصورة المشاركة"); return }
@@ -670,67 +666,48 @@ class MainActivity : Activity() {
         val strEt = EditText(this).apply { hint = "التركيز / الشكل (اختياري)" }
         val iv = ImageView(this).apply {
             layoutParams = LinearLayout.LayoutParams(240, 180).apply { gravity = Gravity.CENTER; topMargin = 10 }
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            setImageBitmap(BitmapFactory.decodeFile(file.absolutePath))
+            scaleType = ImageView.ScaleType.FIT_CENTER; setImageBitmap(BitmapFactory.decodeFile(file.absolutePath))
         }
         box.addView(sciEt); box.addView(brandEt); box.addView(strEt); box.addView(iv)
 
-        AlertDialog.Builder(this)
-            .setTitle("حفظ صورة بديل تجاري حسب الاسم العلمي")
-            .setView(box)
+        AlertDialog.Builder(this).setTitle("حفظ صورة بديل تجاري حسب الاسم العلمي").setView(box)
             .setPositiveButton("حفظ في مكانه") { _, _ ->
                 val sciName = sciEt.text.toString().trim()
                 if (sciName.isEmpty()) { toast("اكتب الاسم العلمي أولاً"); return@setPositiveButton }
                 val brandName = brandEt.text.toString().trim().ifBlank { "بديل تجاري" }
                 val strength = strEt.text.toString().trim()
-
                 val wdb = db.writableDatabase
                 var sciId = findIdByName(wdb, "scientific_names", sciName)
-                var catId: Long
-                var catName = "أصناف متنوعة"
-                var genName = "عام / غير محدد"
-
+                var catId: Long; var catName = "أصناف متنوعة"; var genName = "عام / غير محدد"
                 if (sciId == -1L) {
                     val profile = matchTreeProfile(sciName, null)
-                    catName = profile.categoryName
-                    genName = profile.generationName
+                    catName = profile.categoryName; genName = profile.generationName
                     catId = findIdByName(wdb, "categories", catName)
                     if (catId == -1L) catId = wdb.insert("categories", null, ContentValues().apply { put("name", catName) })
                     sciId = wdb.insert("scientific_names", null, ContentValues().apply {
-                        put("category_id", catId)
-                        put("name", sciName)
-                        put("family", profile.familyName)
-                        put("drug_group", profile.groupName)
-                        put("generation", genName)
-                        put("classification", profile.classificationText)
-                        put("brands_summary", brandName)
+                        put("category_id", catId); put("name", sciName); put("family", profile.familyName)
+                        put("drug_group", profile.groupName); put("generation", genName)
+                        put("classification", profile.classificationText); put("brands_summary", brandName)
                     })
                 } else {
-                    val c = wdb.rawQuery(
-                        "SELECT s.category_id, c.name, COALESCE(NULLIF(s.generation,''),'عام / غير محدد') FROM scientific_names s JOIN categories c ON s.category_id=c.id WHERE s.id=?",
-                        arrayOf(sciId.toString())
-                    )
+                    val c = wdb.rawQuery("SELECT s.category_id, c.name, COALESCE(NULLIF(s.generation,''),'عام / غير محدد') FROM scientific_names s JOIN categories c ON s.category_id=c.id WHERE s.id=?", arrayOf(sciId.toString()))
                     catId = -1L
-                    if (c.moveToFirst()) {
-                        catId = c.getLong(0); catName = c.getString(1); genName = c.getString(2)
-                    }
+                    if (c.moveToFirst()) { catId = c.getLong(0); catName = c.getString(1); genName = c.getString(2) }
                     c.close()
                     if (catId == -1L) {
                         catId = findIdByName(wdb, "categories", catName)
                         if (catId == -1L) catId = wdb.insert("categories", null, ContentValues().apply { put("name", catName) })
                     }
                 }
-
-                ensureBrandRecord(wdb, sciId, brandName, strength = strength, imagePath = file.absolutePath)
+                val organizedFile = saveOrganizedImage(file, "brand_${sciId}_${sanitizeFileName(brandName)}")
+                ensureBrandRecord(wdb, sciId, brandName, strength = strength, imagePath = organizedFile.absolutePath)
                 syncBrandsSummary(wdb, sciId, brandName)
                 openScientificDetail(catId, catName, genName, sciId, sciName)
                 toast("تم حفظ البديل تحت: $sciName ← $brandName")
-            }
-            .setNegativeButton("إلغاء", null)
-            .show()
+            }.setNegativeButton("إلغاء", null).show()
     }
 
-    // ==================== OCR ذكي + ترجمة عربية شاملة + openFDA ====================
+    // ==================== OCR ذكي + ترجمة + RxNorm + openFDA ====================
     private fun recognizeTextFromImageOnline(file: File, onResult: (String) -> Unit) {
         toast("🌐 جارٍ قراءة الاسم من الصورة...")
         Thread {
@@ -745,20 +722,22 @@ class MainActivity : Activity() {
                     out.writeBytes("--$boundary\r\nContent-Disposition: form-data; name=\"apikey\"\r\n\r\nhelloworld\r\n")
                     out.writeBytes("--$boundary\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\neng\r\n")
                     out.writeBytes("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"drug.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n")
-                    out.write(file.readBytes())
-                    out.writeBytes("\r\n--$boundary--\r\n")
+                    out.write(file.readBytes()); out.writeBytes("\r\n--$boundary--\r\n")
                 }
                 if (conn.responseCode == 200) {
                     val body = conn.inputStream.bufferedReader().use { it.readText() }
-                    val parsed = JSONObject(body).optJSONArray("ParsedResults")
-                    val fullText = parsed?.optJSONObject(0)?.optString("ParsedText", "") ?: ""
-                    val tokens = fullText.split(Regex("[\\r\\n\\s,;/]+"))
-                        .map { it.trim().replace(Regex("[^A-Za-z-]"), "") }
-                        .filter { token ->
-                            val low = token.lowercase(Locale.US)
-                            token.length >= 4 && !token.all { it.isDigit() } && low !in ocrStopWords
-                        }
-                    extracted = tokens.firstOrNull { it.length >= 6 } ?: tokens.firstOrNull() ?: ""
+                    val root = JSONObject(body)
+                    if (!root.optBoolean("IsErroredOnProcessing", false)) {
+                        val parsed = root.optJSONArray("ParsedResults")
+                        val fullText = parsed?.optJSONObject(0)?.optString("ParsedText", "") ?: ""
+                        val tokens = fullText.split(Regex("[\\r\\n\\s,;/]+"))
+                            .map { it.trim().replace(Regex("[^A-Za-z-]"), "") }
+                            .filter { token ->
+                                val low = token.lowercase(Locale.US)
+                                token.length >= 4 && !token.all { it.isDigit() } && low !in ocrStopWords
+                            }
+                        extracted = tokens.firstOrNull { it.length >= 6 } ?: tokens.firstOrNull() ?: ""
+                    }
                 }
                 conn.disconnect()
             } catch (_: Exception) {}
@@ -768,47 +747,35 @@ class MainActivity : Activity() {
 
     private fun showRecognizedNameDialog(detectedName: String) {
         val input = EditText(this).apply {
-            setText(detectedName)
-            hint = "تأكيد أو تعديل اسم الصنف المستخرج"
+            setText(if (detectedName.equals("helloworld", true)) "" else detectedName)
+            hint = "اكتب أو أكد الاسم العلمي (إنجليزي أو عربي)"
         }
-        AlertDialog.Builder(this)
-            .setTitle("جلب المعلومات حسب الصورة")
-            .setView(input)
+        AlertDialog.Builder(this).setTitle("جلب المعلومات حسب الصورة").setView(input)
             .setPositiveButton("جلب كامل البيانات") { _, _ ->
                 val name = input.text.toString().trim()
-                if (name.isNotEmpty()) {
-                    sciNameInput.setText(name)
-                    fetchAndClassify(name)
-                }
-            }
-            .setNegativeButton("إبقاء", null)
-            .show()
+                if (name.isNotEmpty()) { sciNameInput.setText(name); fetchAndClassify(name) }
+            }.setNegativeButton("إبقاء", null).show()
     }
 
     private fun containsArabic(s: String): Boolean = s.any { it in '\u0600'..'\u06FF' }
-
     private fun normalizeArabic(s: String): String =
-        s.replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا')
-            .replace('ى', 'ي').replace('ة', 'ه').trim()
+        s.replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا').replace('ى', 'ي').replace('ة', 'ه').trim()
 
     private fun resolveGenericQuery(rawName: String, onResolved: (List<String>) -> Unit) {
         val cleaned = rawName.trim()
         val norm = normalizeArabic(cleaned)
         arabicToGenericMap[cleaned]?.let { onResolved(listOf(it)); return }
         arabicToGenericMap[norm]?.let { onResolved(listOf(it)); return }
-        if (!containsArabic(cleaned)) {
-            onResolved(listOf(cleaned))
-            return
-        }
+        if (!containsArabic(cleaned)) { onResolved(listOf(cleaned)); return }
         Thread {
             val candidates = LinkedHashSet<String>()
             translatePair(cleaned, "ar|en")?.let { t ->
                 val cleanEn = t.replace(Regex("[^A-Za-z\\s-]"), "").trim()
-                if (cleanEn.isNotBlank()) candidates.add(cleanEn)
+                if (cleanEn.isNotBlank() && cleanEn.lowercase(Locale.US) !in ocrStopWords) candidates.add(cleanEn)
             }
             translateFallback(cleaned)?.let { t ->
                 val cleanEn = t.replace(Regex("[^A-Za-z\\s-]"), "").trim()
-                if (cleanEn.isNotBlank()) candidates.add(cleanEn)
+                if (cleanEn.isNotBlank() && cleanEn.lowercase(Locale.US) !in ocrStopWords) candidates.add(cleanEn)
             }
             if (candidates.isEmpty()) candidates.add(cleaned)
             runOnUiThread { onResolved(candidates.toList()) }
@@ -818,8 +785,7 @@ class MainActivity : Activity() {
     private fun matchTreeProfile(queryName: String, item: JSONObject?): DrugTreeProfile {
         val lower = queryName.lowercase(Locale.US)
         treeProfiles.entries.firstOrNull { (k, _) -> lower.contains(k) }?.let { return it.value }
-        val epc = item?.optJSONObject("openfda")?.optJSONArray("pharm_class_epc")
-            ?.optString(0, "")?.replace(Regex("\\s*\\[[^]]*\\]"), "")?.trim() ?: ""
+        val epc = item?.optJSONObject("openfda")?.optJSONArray("pharm_class_epc")?.optString(0, "")?.replace(Regex("\\s*\\[[^]]*\\]"), "")?.trim() ?: ""
         val gen = if (epc.isNotBlank()) cleanText(translatePair(epc, "en|ar") ?: epc) else "عام / غير محدد"
         val cat = when {
             lower.contains("cillin") || lower.contains("cef") || lower.contains("mycin") || lower.contains("floxacin") -> "مضادات البكتيريا"
@@ -839,45 +805,55 @@ class MainActivity : Activity() {
         )
         for (urlStr in endpoints) {
             try {
-                val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"; connectTimeout = 15000; readTimeout = 15000
-                }
-                val code = conn.responseCode
-                if (code == 200) {
-                    val body = conn.inputStream.bufferedReader().use { it.readText() }
-                    conn.disconnect()
+                val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 15000; readTimeout = 15000 }
+                if (conn.responseCode == 200) {
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }; conn.disconnect()
                     val results = JSONObject(body).optJSONArray("results")
                     if (results != null && results.length() > 0) return results.getJSONObject(0)
-                } else {
-                    conn.disconnect()
-                }
+                } else conn.disconnect()
             } catch (_: Exception) {}
         }
         return null
     }
 
-    private fun fetchAndClassify(sciName: String) {
-        fetchBtn.isEnabled = false
-        val old = fetchBtn.text
-        fetchBtn.text = "⏳ جارٍ الجلب والفرز..."
+    private fun queryRxNormFallback(queryName: String): String? = try {
+        val q = URLEncoder.encode(queryName, "UTF-8")
+        val conn = (URL("https://rxnav.nlm.nih.gov/REST/drugs.json?name=$q").openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 10000; readTimeout = 10000 }
+        if (conn.responseCode == 200) {
+            val body = conn.inputStream.bufferedReader().use { it.readText() }; conn.disconnect()
+            val group = JSONObject(body).optJSONObject("drugGroup")?.optJSONArray("conceptGroup")
+            if (group != null) {
+                for (i in 0 until group.length()) {
+                    val props = group.optJSONObject(i)?.optJSONArray("conceptProperties")
+                    if (props != null && props.length() > 0) {
+                        val name = props.optJSONObject(0)?.optString("name", "")?.trim()
+                        if (!name.isNullOrBlank()) return name
+                    }
+                }
+            }
+            null
+        } else { conn.disconnect(); null }
+    } catch (_: Exception) { null }
 
+    private fun fetchAndClassify(sciName: String) {
+        fetchBtn.isEnabled = false; val old = fetchBtn.text; fetchBtn.text = "⏳ جارٍ الجلب والفرز..."
         resolveGenericQuery(sciName) { candidates ->
             Thread {
                 var matchedQuery = candidates.firstOrNull() ?: sciName
                 var item: JSONObject? = null
                 for (cand in candidates) {
                     val found = queryOpenFdaItem(cand)
-                    if (found != null) {
-                        item = found
-                        matchedQuery = cand
-                        break
+                    if (found != null) { item = found; matchedQuery = cand; break }
+                }
+                if (item == null) {
+                    val rxName = queryRxNormFallback(matchedQuery)
+                    if (rxName != null) {
+                        val token = rxName.split(" ").firstOrNull().orEmpty()
+                        if (token.isNotBlank()) { item = queryOpenFdaItem(token); if (item != null) matchedQuery = token }
                     }
                 }
-
                 val profile = matchTreeProfile(matchedQuery, item)
-                var desc = ""; var ind = ""; var mech = ""; var contra = ""; var inter = ""
-                var err: String? = null
-
+                var desc = ""; var ind = ""; var mech = ""; var contra = ""; var inter = ""; var err: String? = null
                 if (item != null) {
                     val rawDesc = extractFdaField(item, "description")
                     val rawInd = extractFdaField(item, "indications_and_usage")
@@ -892,17 +868,11 @@ class MainActivity : Activity() {
                 } else if (profile.mechanismHint.isBlank()) {
                     err = "لم يُعثر على سجل لـ ($sciName) في openFDA"
                 }
-
                 runOnUiThread {
-                    fetchBtn.isEnabled = true
-                    fetchBtn.text = old
-                    if (err != null) {
-                        toast(err)
-                    } else {
-                        familyInput.setText(profile.familyName)
-                        groupInput.setText(profile.groupName)
-                        genInput.setText(profile.generationName)
-                        classInput.setText(profile.classificationText)
+                    fetchBtn.isEnabled = true; fetchBtn.text = old
+                    if (err != null) toast(err) else {
+                        familyInput.setText(profile.familyName); groupInput.setText(profile.groupName)
+                        genInput.setText(profile.generationName); classInput.setText(profile.classificationText)
                         descInput.setText(desc.ifBlank { profile.descriptionHint })
                         if (ind.isNotBlank()) indInput.setText(ind)
                         mechInput.setText(mech.ifBlank { profile.mechanismHint })
@@ -917,37 +887,28 @@ class MainActivity : Activity() {
 
     private fun extractFdaField(item: JSONObject, key: String): String {
         val arr = item.optJSONArray(key) ?: return ""
-        var t = arr.optString(0, "")
-            .replace(Regex("(?i)^\\s*\\d+\\s*[A-Z\\s]+\\s*"), "")
-            .replace("\\s+".toRegex(), " ").trim()
+        var t = arr.optString(0, "").replace(Regex("(?i)^\\s*\\d+\\s*[A-Z\\s]+\\s*"), "").replace("\\s+".toRegex(), " ").trim()
         if (t.length > 460) t = t.take(460) + "..."
         return t
     }
 
     private fun cleanText(raw: String): String =
-        raw.replace(Regex("[^\\p{L}\\p{N}\\s.,،؛:()\\-/%←]"), " ")
-            .replace(Regex("\\s+"), " ").trim()
+        raw.replace(Regex("[^\\p{L}\\p{N}\\s.,،؛:()\\-/%←]"), " ").replace(Regex("\\s+"), " ").trim()
 
     private fun translatePair(text: String, pair: String): String? = try {
         val q = URLEncoder.encode(text.take(420), "UTF-8")
-        val conn = (URL("https://api.mymemory.translated.net/get?q=$q&langpair=$pair").openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"; connectTimeout = 12000; readTimeout = 12000
-        }
+        val conn = (URL("https://api.mymemory.translated.net/get?q=$q&langpair=$pair").openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 12000; readTimeout = 12000 }
         if (conn.responseCode == 200) {
-            val res = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                .optJSONObject("responseData")?.optString("translatedText", "")?.trim()?.takeIf { it.isNotBlank() }
+            val res = JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optJSONObject("responseData")?.optString("translatedText", "")?.trim()?.takeIf { it.isNotBlank() }
             conn.disconnect(); res
         } else { conn.disconnect(); null }
     } catch (_: Exception) { null }
 
     private fun translateFallback(arabicText: String): String? = try {
         val q = URLEncoder.encode(arabicText, "UTF-8")
-        val conn = (URL("https://lingva.ml/api/v1/ar/en/$q").openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"; connectTimeout = 10000; readTimeout = 10000
-        }
+        val conn = (URL("https://lingva.ml/api/v1/ar/en/$q").openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 10000; readTimeout = 10000 }
         if (conn.responseCode == 200) {
-            val res = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                .optString("translation", "").trim().takeIf { it.isNotBlank() }
+            val res = JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optString("translation", "").trim().takeIf { it.isNotBlank() }
             conn.disconnect(); res
         } else { conn.disconnect(); null }
     } catch (_: Exception) { null }
@@ -970,12 +931,8 @@ class MainActivity : Activity() {
         val existingRow = if (existingId != -1L) getScientificRow(wdb, existingId) else null
 
         val cv = ContentValues().apply {
-            put("category_id", catId)
-            put("name", name)
-            put("family", catName)
-            put("drug_group", groupName)
-            put("generation", genName)
-            put("classification", classText)
+            put("category_id", catId); put("name", name); put("family", catName); put("drug_group", groupName)
+            put("generation", genName); put("classification", classText)
             put("brands_summary", existingRow?.brandsSummary ?: rawBrands)
             put("description", descInput.text.toString().trim().ifBlank { existingRow?.description ?: "" })
             put("indications", indInput.text.toString().trim().ifBlank { existingRow?.indications ?: "" })
@@ -987,17 +944,11 @@ class MainActivity : Activity() {
         val sciId = if (existingId == -1L) wdb.insert("scientific_names", null, cv)
         else { wdb.update("scientific_names", cv, "id=?", arrayOf(existingId.toString())); existingId }
 
-        splitBrandNames(rawBrands).forEach { brand ->
-            ensureBrandRecord(wdb, sciId, brand)
-        }
+        splitBrandNames(rawBrands).forEach { ensureBrandRecord(wdb, sciId, it) }
         syncBrandsSummary(wdb, sciId, rawBrands)
 
-        for (et in listOf(
-            sciNameInput, familyInput, groupInput, genInput, classInput,
-            brandsInput, descInput, indInput, mechInput, contraInput, interInput
-        )) et.setText("")
+        for (et in listOf(sciNameInput, familyInput, groupInput, genInput, classInput, brandsInput, descInput, indInput, mechInput, contraInput, interInput)) et.setText("")
         currentEntryImgPath = null; sciPreview.setImageDrawable(null)
-
         openScientificDetail(catId, catName, genName, sciId, name)
         toast("تم الحفظ والفرز تحت: $catName ← $genName")
     }
@@ -1057,9 +1008,26 @@ class MainActivity : Activity() {
             setOnClickListener { if (p != null && File(p).exists()) showImageEditorDialog(selectedSciName, p) { refreshView() } }
         }
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
-        col.addView(TextView(this).apply { text = "🌳 العائلة: $selectedCatName • المجموعة: $selectedSciGroup • الجيل: $selectedSciGen"; textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setTextColor(textPrimary) })
-        col.addView(TextView(this).apply { text = "💊 تجاري: ${selectedSciBrandsSum.ifBlank { "غير مسجل" }}"; textSize = 13f; setTextColor(accentColor) })
+        col.addView(TextView(this).apply { text = "🌳 العائلة: $selectedCatName • المجموعة: $selectedSciGroup • الجيل: $selectedSciGen"; textSize = detailFontSp; typeface = Typeface.DEFAULT_BOLD; setTextColor(textPrimary) })
+        col.addView(TextView(this).apply { text = "💊 تجاري: ${selectedSciBrandsSum.ifBlank { "غير مسجل" }}"; textSize = detailFontSp; setTextColor(accentColor) })
         topRow.addView(imgView); topRow.addView(col); banner.addView(topRow)
+
+        val fontRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END; setPadding(0, 0, 0, 8) }
+        fontRow.addView(Button(this).apply {
+            text = "A-"; textSize = 12f; setOnClickListener {
+                detailFontSp = (detailFontSp - 2f).coerceAtLeast(12f)
+                getSharedPreferences("med_prefs", Context.MODE_PRIVATE).edit().putFloat("detail_font_sp", detailFontSp).apply()
+                refreshView()
+            }
+        })
+        fontRow.addView(Button(this).apply {
+            text = "A+"; textSize = 12f; setOnClickListener {
+                detailFontSp = (detailFontSp + 2f).coerceAtMost(24f)
+                getSharedPreferences("med_prefs", Context.MODE_PRIVATE).edit().putFloat("detail_font_sp", detailFontSp).apply()
+                refreshView()
+            }
+        })
+        banner.addView(fontRow)
 
         for ((label, valText, colHex) in listOf(
             Triple("📝 الوصف", selectedSciDesc, textPrimary),
@@ -1067,7 +1035,11 @@ class MainActivity : Activity() {
             Triple("📋 دواعي الاستخدام", selectedSciInd, textPrimary),
             Triple("⛔ موانع الاستخدام", selectedSciContra, dangerColor),
             Triple("⚠️ التداخلات الدوائية", selectedSciInter, textSecondary)
-        )) banner.addView(TextView(this).apply { text = "$label: ${valText.ifBlank { "غير محدد" }}"; textSize = 13f; setTextColor(colHex) })
+        )) banner.addView(TextView(this).apply {
+            text = "$label: ${valText.ifBlank { "غير محدد" }}"
+            textSize = detailFontSp; setLineSpacing(6f, 1.2f); setTextColor(colHex)
+            setPadding(0, 4, 0, 6)
+        })
 
         banner.addView(Button(this).apply {
             text = "✏️ تعديل الصنف"; textSize = 12f; setTextColor(Color.WHITE); background = roundBg(Color.parseColor("#455A64"), 14f)
@@ -1089,9 +1061,7 @@ class MainActivity : Activity() {
             val card = makeCard(name, "$str $form • $notes".trim(), img) { if (img != null && File(img).exists()) showImageEditorDialog(name, img) { refreshView() } }
             if (editMode) addDeleteButton(card) {
                 confirmDelete("حذف ($name)؟") {
-                    val wdb = db.writableDatabase
-                    wdb.delete("brands", "id=?", arrayOf(id.toString()))
-                    syncBrandsSummary(wdb, sciId)
+                    val wdb = db.writableDatabase; wdb.delete("brands", "id=?", arrayOf(id.toString())); syncBrandsSummary(wdb, sciId)
                     openScientificDetail(selectedCatId, selectedCatName, selectedGenName, sciId, selectedSciName)
                 }
             }
@@ -1133,14 +1103,8 @@ class MainActivity : Activity() {
                 val bName = nameEt.text.toString().trim()
                 if (bName.isEmpty()) return@setPositiveButton
                 val wdb = db.writableDatabase
-                ensureBrandRecord(
-                    wdb,
-                    selectedSciId,
-                    bName,
-                    strength = strEt.text.toString().trim(),
-                    form = formEt.text.toString().trim(),
-                    imagePath = tempBrandImgPath
-                )
+                val organizedImg = tempBrandImgPath?.let { saveOrganizedImage(File(it), "brand_${selectedSciId}_${sanitizeFileName(bName)}").absolutePath }
+                ensureBrandRecord(wdb, selectedSciId, bName, strength = strEt.text.toString().trim(), form = formEt.text.toString().trim(), imagePath = organizedImg)
                 syncBrandsSummary(wdb, selectedSciId, bName)
                 openScientificDetail(selectedCatId, selectedCatName, selectedGenName, selectedSciId, selectedSciName)
             }.setNegativeButton("إلغاء", null).show()
@@ -1148,77 +1112,95 @@ class MainActivity : Activity() {
 
     private fun showImageEditorDialog(title: String, path: String, onSaved: () -> Unit) {
         var bmp = BitmapFactory.decodeFile(path) ?: return
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(16, 12, 16, 8)
-        }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(16, 12, 16, 8) }
         val iv = ImageView(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 980)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            setBackgroundColor(Color.BLACK)
-            setImageBitmap(bmp)
+            scaleType = ImageView.ScaleType.FIT_CENTER; setBackgroundColor(Color.BLACK); setImageBitmap(bmp)
             setOnClickListener { showFullscreenImageDialog(title, bmp) }
         }
-        val hintTv = TextView(this).apply {
-            text = "اضغط على الصورة لفتحها بملء الشاشة"
-            textSize = 12f
-            gravity = Gravity.CENTER
-            setTextColor(textSecondary)
-            setPadding(0, 6, 0, 6)
-        }
+        val hintTv = TextView(this).apply { text = "اضغط على الصورة لفتحها بملء الشاشة"; textSize = 12f; gravity = Gravity.CENTER; setTextColor(textSecondary); setPadding(0, 6, 0, 6) }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        row.addView(Button(this).apply { text = "⛶ ملء"; setOnClickListener { showFullscreenImageDialog(title, bmp) } })
-        row.addView(Button(this).apply { text = "↻ 90°"; setOnClickListener { bmp = transform(bmp, 90f); iv.setImageBitmap(bmp) } })
-        row.addView(Button(this).apply { text = "⇄ قلب"; setOnClickListener { bmp = transform(bmp, 0f, true); iv.setImageBitmap(bmp) } })
-        row.addView(Button(this).apply { text = "🔍 قراءة"; setOnClickListener { recognizeTextFromImageOnline(File(path)) { showRecognizedNameDialog(it) } } })
-        row.addView(Button(this).apply {
-            text = "📤"
-            setOnClickListener {
-                val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", File(path))
-                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                    type = "image/jpeg"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }, "مشاركة"))
-            }
-        })
+        fun addActionBtn(label: String, action: () -> Unit) {
+            row.addView(Button(this).apply {
+                text = label; textSize = 11f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                minWidth = 0; minimumWidth = 0; setPadding(12, 8, 12, 8)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 4 }
+                setOnClickListener { action() }
+            })
+        }
+        addActionBtn("⛶") { showFullscreenImageDialog(title, bmp) }
+        addActionBtn("✂️ قص") {
+            bmp = cropCenterRatio(bmp, 0.85f)
+            iv.setImageBitmap(bmp)
+            toast("تم قص الأطراف")
+        }
+        addActionBtn("↻ 90°") { bmp = transform(bmp, 90f); iv.setImageBitmap(bmp) }
+        addActionBtn("⇄") { bmp = transform(bmp, 0f, true); iv.setImageBitmap(bmp) }
+        addActionBtn("🔍 OCR") { recognizeTextFromImageOnline(File(path)) { showRecognizedNameDialog(it) } }
+        addActionBtn("📤") {
+            val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", File(path))
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                type = "image/jpeg"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }, "مشاركة"))
+        }
         box.addView(iv); box.addView(hintTv); box.addView(row)
         val dialog = AlertDialog.Builder(this).setTitle(title).setView(box)
-            .setPositiveButton("حفظ") { _, _ -> FileOutputStream(File(path)).use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }; onSaved() }
-            .setNegativeButton("إغلاق", null).create()
+            .setPositiveButton("حفظ") { _, _ ->
+                val outFile = saveOrganizedBitmap(bmp, sanitizeFileName(title))
+                FileOutputStream(File(path)).use { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+                if (outFile.absolutePath != path) FileOutputStream(outFile).use { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+                onSaved()
+            }.setNegativeButton("إغلاق", null).create()
         dialog.show()
-        dialog.window?.setLayout(
-            (resources.displayMetrics.widthPixels * 0.96).toInt(),
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        )
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.96).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
+
+    private fun cropCenterRatio(src: Bitmap, ratio: Float): Bitmap {
+        val w = (src.width * ratio).toInt().coerceAtLeast(1)
+        val h = (src.height * ratio).toInt().coerceAtLeast(1)
+        val x = ((src.width - w) / 2).coerceAtLeast(0)
+        val y = ((src.height - h) / 2).coerceAtLeast(0)
+        return Bitmap.createBitmap(src, x, y, w, h)
+    }
+
+    private fun sanitizeFileName(raw: String): String =
+        raw.replace(Regex("[^\\p{L}\\p{N}_-]"), "_").take(32).ifBlank { "drug" }
+
+    private fun saveOrganizedImage(srcFile: File, prefix: String): File {
+        val dir = File(filesDir, "catalog_images").apply { mkdirs() }
+        val dest = File(dir, "${prefix}_${System.currentTimeMillis()}.jpg")
+        if (srcFile.exists() && srcFile.absolutePath != dest.absolutePath) {
+            srcFile.copyTo(dest, overwrite = true)
+            return dest
+        }
+        return srcFile
+    }
+
+    private fun saveOrganizedBitmap(bmp: Bitmap, prefix: String): File {
+        val dir = File(filesDir, "catalog_images").apply { mkdirs() }
+        val dest = File(dir, "${prefix}_${System.currentTimeMillis()}.jpg")
+        FileOutputStream(dest).use { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+        return dest
     }
 
     private fun showFullscreenImageDialog(title: String, bmp: Bitmap) {
         val container = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         val fullIv = ImageView(this).apply {
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            setImageBitmap(bmp)
+            scaleType = ImageView.ScaleType.FIT_CENTER; setImageBitmap(bmp)
         }
         var zoomed = false
         fullIv.setOnClickListener {
-            zoomed = !zoomed
-            val scale = if (zoomed) 1.85f else 1f
+            zoomed = !zoomed; val scale = if (zoomed) 1.85f else 1f
             fullIv.animate().scaleX(scale).scaleY(scale).setDuration(180).start()
         }
         val closeBtn = Button(this).apply {
-            text = "✕ إغلاق"
-            setTextColor(Color.WHITE)
-            background = roundBg(Color.parseColor("#88000000"), 14f)
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP or Gravity.END
-            ).apply { setMargins(24, 24, 24, 24) }
+            text = "✕ إغلاق"; setTextColor(Color.WHITE); background = roundBg(Color.parseColor("#88000000"), 14f)
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { setMargins(24, 24, 24, 24) }
         }
         container.addView(fullIv); container.addView(closeBtn)
-        val fullDialog = AlertDialog.Builder(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
-            .setView(container).create()
-        closeBtn.setOnClickListener { fullDialog.dismiss() }
-        fullDialog.show()
+        val fullDialog = AlertDialog.Builder(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen).setView(container).create()
+        closeBtn.setOnClickListener { fullDialog.dismiss() }; fullDialog.show()
     }
 
     private fun transform(src: Bitmap, deg: Float, flipX: Boolean = false): Bitmap =
@@ -1235,8 +1217,7 @@ class MainActivity : Activity() {
                     else -> data.data?.let { uri -> contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } }
                 }
                 bmp?.let {
-                    val file = File(filesDir, "med_${System.currentTimeMillis()}.jpg")
-                    FileOutputStream(file).use { out -> it.compress(Bitmap.CompressFormat.JPEG, 80, out) }
+                    val file = saveOrganizedBitmap(it, if (imageTargetIsScientific) "sci" else "brand")
                     if (imageTargetIsScientific) {
                         currentEntryImgPath = file.absolutePath; sciPreview.setImageBitmap(it)
                         recognizeTextFromImageOnline(file) { detected -> showRecognizedNameDialog(detected) }
